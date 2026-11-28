@@ -19,11 +19,15 @@ data class SessionRef(val eventId: Long, val sessionId: Long) {
 data class SeatRef(val sectorId: Long, val row: String, val number: Int) {
     init {
         require(sectorId >= 1) { "sectorId must be at least 1" }
-        require(row.length in 1..10) { "row must have 1 to 10 characters" }
+        require(row.length in 1..MAX_ROW_LENGTH) { "row must have 1 to $MAX_ROW_LENGTH characters" }
         require(number >= 1) { "number must be at least 1" }
     }
 
     override fun toString() = "$sectorId/$row$number"
+
+    companion object {
+        const val MAX_ROW_LENGTH = 10       // openapi.yaml, Row
+    }
 }
 
 /**

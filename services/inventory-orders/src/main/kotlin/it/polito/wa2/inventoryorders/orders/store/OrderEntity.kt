@@ -8,10 +8,28 @@ import jakarta.persistence.GeneratedValue
 import jakarta.persistence.GenerationType
 import jakarta.persistence.Id
 import jakarta.persistence.Table
+import org.hibernate.annotations.Immutable
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
 import java.time.Instant
 import java.util.UUID
+
+/** The columns of event that the orders need. */
+@Entity
+@Immutable
+@Table(name = "event")
+class EventEntity(
+    @Id
+    var id: Long,
+    @Column(name = "venue_id")
+    var venueId: Long,
+    @JdbcTypeCode(SqlTypes.CHAR)
+    @Column(length = 3)
+    var currency: String,
+) {
+    override fun equals(other: Any?) = other is EventEntity && id == other.id
+    override fun hashCode() = id.hashCode()
+}
 
 /** A row of orders; the columns of the other states stay null while the order is PENDING. */
 @Entity
@@ -19,7 +37,7 @@ import java.util.UUID
 class OrderEntity(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    var id: Long? = null,                                   // null until the INSERT
+    var id: Long? = null, // null until the INSERT
     @Column(name = "event_id")
     var eventId: Long,
     @Column(name = "session_id")
@@ -49,7 +67,7 @@ class OrderEntity(
 ) {
     // Identity is the primary key; the hash cannot use the id, which changes from null at the INSERT
     override fun equals(other: Any?) = other is OrderEntity && id != null && id == other.id
-    override fun hashCode() = javaClass.hashCode()
+    override fun hashCode() = OrderEntity::class.hashCode()
 }
 
 /** Primary key of order_item: the order and the seat of the session, venue included. */

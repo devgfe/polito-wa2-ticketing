@@ -2,6 +2,7 @@ package it.polito.wa2.inventoryorders.config
 
 import jakarta.validation.constraints.NotBlank
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.hibernate.validator.constraints.time.DurationMin
 import org.springframework.validation.annotation.Validated
 import java.time.Duration
 
@@ -12,5 +13,5 @@ import java.time.Duration
 @ConfigurationProperties(prefix = "payments")
 data class PaymentsProperties(
     @field:NotBlank val baseUrl: String,
-    val timeout: Duration,
+    @field:DurationMin(millis = 1) val timeout: Duration,
 )

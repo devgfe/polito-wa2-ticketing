@@ -48,7 +48,7 @@ kotlin {
     }
 }
 
-// Hibernate needs open entity classes for its proxies (L17)
+// Hibernate needs open entity classes for its proxies
 allOpen {
     annotation("jakarta.persistence.Entity")
     annotation("jakarta.persistence.MappedSuperclass")

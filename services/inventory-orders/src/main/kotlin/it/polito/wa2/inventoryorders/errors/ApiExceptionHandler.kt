@@ -31,6 +31,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
             is NotFound -> Triple(404, "not_found", "Not found")
             is SeatTaken -> Triple(409, "seat_taken", "Seat taken")
             is SeatNotHeld -> Triple(409, "seat_not_held", "Seat not held")
+            is SeatAlreadyOrdered -> Triple(409, "seat_already_ordered", "Seat already ordered")
             is IdempotencyKeyInUse -> Triple(409, "idempotency_key_in_use", "Idempotency key in use")
             is HoldLimitReached -> Triple(409, "hold_limit_reached", "Hold limit reached")
             is SalesClosed -> Triple(409, "sales_closed", "Sales closed")
@@ -40,7 +41,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
             is PaymentsUnavailable -> Triple(503, "payments_unavailable", "Payments unavailable")
         }
 
-        // Log level by class of failure (L13, "Contention and server-owned failures")
+        // Log level by class of failure: 5xx is a defect or an outage, 409 and 412 are expected contention
         when (status) {
             in 500..599 -> log.error("{} {}: {}", status, code, ex.detail)
             409, 412 -> log.info("{} {}: {}", status, code, ex.detail)
@@ -75,7 +76,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         else -> super.handleExceptionInternal(ex, body, headers, statusCode, request)
     }
 
-    /** Anything else is a defect: full log inside, opaque 500 outside (L13). */
+    /** Anything else is a defect: full log inside, opaque 500 outside. */
     @ExceptionHandler(Exception::class)
     fun unexpected(ex: Exception): ProblemDetail {
         log.error("unhandled exception", ex)

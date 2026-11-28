@@ -1,6 +1,7 @@
 package it.polito.wa2.inventoryorders.config
 
 import org.springframework.boot.context.properties.ConfigurationProperties
+import org.hibernate.validator.constraints.time.DurationMin
 import org.springframework.validation.annotation.Validated
 import java.time.Duration
 
@@ -9,5 +10,5 @@ import java.time.Duration
 @ConfigurationProperties(prefix = "orders")
 data class OrdersProperties(
     /** How long an Idempotency-Key protects against a second order (24 hours). */
-    val idempotencyKeyTtl: Duration,
+    @field:DurationMin(seconds = 1) val idempotencyKeyTtl: Duration,
 )

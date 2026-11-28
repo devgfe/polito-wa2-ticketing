@@ -3,6 +3,9 @@ package it.polito.wa2.inventoryorders.orders.store
 import it.polito.wa2.inventoryorders.common.CustomerId
 import it.polito.wa2.inventoryorders.common.SeatRef
 import it.polito.wa2.inventoryorders.common.SessionRef
+import it.polito.wa2.inventoryorders.orders.domain.Cents
+import it.polito.wa2.inventoryorders.orders.domain.CurrencyCode
+import it.polito.wa2.inventoryorders.orders.domain.Email
 import it.polito.wa2.inventoryorders.orders.domain.FailureReason
 import it.polito.wa2.inventoryorders.orders.domain.Holder
 import it.polito.wa2.inventoryorders.orders.domain.Order
@@ -11,6 +14,7 @@ import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
 import it.polito.wa2.inventoryorders.orders.domain.OrderItem
 import it.polito.wa2.inventoryorders.orders.domain.OrderState
 import it.polito.wa2.inventoryorders.orders.service.KeyedOrder
+import it.polito.wa2.inventoryorders.orders.service.MaxRows
 import it.polito.wa2.inventoryorders.orders.service.OrderRepository
 import jakarta.persistence.EntityManager
 import org.springframework.data.domain.Limit
@@ -34,30 +38,34 @@ class OrderRepositoryAdapter(
             ?: error("order ${saved.orderId} of an Idempotency-Key not found")   // the foreign key forbids it
         return KeyedOrder(saved.requestHash, order.toOrder(items.findByOrderIds(listOf(saved.orderId))))
     }
+    
+    override fun isInOpenOrder(session: SessionRef, seat: SeatRef): Boolean =
+        items.countInOpenOrders(session.eventId, session.sessionId, seat.sectorId, seat.row, seat.number) > 0
 
     override fun create(draft: OrderDraft, key: UUID, requestHash: String, keyTtl: Duration): Order {
+        val event = em.find(EventEntity::class.java, draft.session.eventId)
+            ?: error("event ${draft.session.eventId} not found")
         val order = OrderEntity(
             eventId = draft.session.eventId,
             sessionId = draft.session.sessionId,
             customerId = draft.customer.value,
-            customerEmail = draft.customerEmail,
-            currency = draft.currency,
+            customerEmail = draft.customerEmail.value,
+            currency = event.currency,
             orderedAt = draft.orderedAt,
             status = "PENDING",
         )
-        em.persist(order)                                       // IDENTITY: the INSERT runs now and sets order.id
+        em.persist(order) // the INSERT runs now and sets order.id
         val orderId = order.id!!
-        val venueId = venueOf(draft.session.eventId)
 
         val rows = draft.items.map {
             OrderItemEntity(
                 id = OrderItemId(
-                    orderId, draft.session.eventId, draft.session.sessionId, venueId,
+                    orderId, draft.session.eventId, draft.session.sessionId, event.venueId,
                     it.seat.sectorId, it.seat.row, it.seat.number,
                 ),
                 holderFirstName = it.holder.firstName,
                 holderLastName = it.holder.lastName,
-                price = it.price,
+                price = it.price.value,
             )
         }
         rows.forEach { em.persist(it) }
@@ -69,12 +77,12 @@ class OrderRepositoryAdapter(
                 expiresAt = draft.orderedAt.plus(keyTtl),
             )
         )
-        em.flush()                                              // a key already used fails here, inside this call
+        em.flush() // a key already used fails here, inside this call
         return order.toOrder(rows)
     }
 
-    override fun page(customer: CustomerId, after: OrderCursor?, size: Int): List<Order> {
-        val limit = Limit.of(size)
+    override fun page(customer: CustomerId, after: OrderCursor?, maxRows: MaxRows): List<Order> {
+        val limit = Limit.of(maxRows.value)
         val rows =
             if (after == null) orders.firstPage(customer.value, limit)
             else orders.pageAfter(customer.value, after.orderedAt, after.id, limit)
@@ -83,18 +91,12 @@ class OrderRepositoryAdapter(
         return rows.map { it.toOrder(itemsByOrder[it.id!!].orEmpty()) }
     }
 
-    /** The venue of the event: order_item needs it for its key, the API does not carry it (ADR-0003). */
-    private fun venueOf(eventId: Long): Long =
-        (em.createNativeQuery("SELECT venue_id FROM event WHERE id = :eventId")
-            .setParameter("eventId", eventId)
-            .singleResult as Number).toLong()
-
     private fun OrderEntity.toOrder(itemRows: List<OrderItemEntity>) = Order(
         id = id!!,
         session = SessionRef(eventId, sessionId),
         customer = CustomerId(customerId),
-        customerEmail = customerEmail,
-        currency = currency,
+        customerEmail = Email(customerEmail),
+        currency = CurrencyCode(currency),
         orderedAt = orderedAt,
         items = itemRows
             .map { it.toOrderItem() }
@@ -114,6 +116,6 @@ class OrderRepositoryAdapter(
     private fun OrderItemEntity.toOrderItem() = OrderItem(
         seat = SeatRef(id.sectorId, id.row, id.number),
         holder = Holder(holderFirstName, holderLastName),
-        price = price,
+        price = Cents(price),
     )
 }

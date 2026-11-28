@@ -70,7 +70,7 @@ CREATE TABLE session_seat (
         OR (state = 'SOLD' AND expires_at IS NULL AND hold_token IS NULL))
 );
 
--- Active holds of a customer: GET /holds and the hold limit of ADR-0003. Performance only.
+-- Speeds up GET /holds and the hold limit of POST .../hold: the active holds of a customer. Performance only.
 CREATE INDEX session_seat_held_by_customer
     ON session_seat (customer_id, expires_at)
     WHERE state = 'HELD';
@@ -100,6 +100,7 @@ CREATE TABLE orders (
     FOREIGN KEY (event_id, session_id) REFERENCES session (event_id, id)
 );
 
+-- Speeds up GET /orders: the orders of a customer, newest first, from the cursor (ordered_at, id) on. Performance only.
 CREATE INDEX orders_by_customer ON orders (customer_id, ordered_at, id);
 
 CREATE TABLE order_item (
@@ -119,6 +120,9 @@ CREATE TABLE order_item (
         REFERENCES session_seat (event_id, session_id, venue_id, sector_id, row, number)
 );
 
+-- Speeds up POST /orders: the orders that already contain a seat, to refuse it if one is pending or paid. Performance only.
+CREATE INDEX order_item_by_seat ON order_item (event_id, session_id, sector_id, row, number);
+
 CREATE TABLE idempotency_key (
     customer_id  UUID NOT NULL,
     key          UUID NOT NULL,
@@ -128,4 +132,5 @@ CREATE TABLE idempotency_key (
     PRIMARY KEY (customer_id, key)
 );
 
+-- Speeds up the periodic job that deletes expired Idempotency-Keys (ADR-0005). Performance only.
 CREATE INDEX idempotency_key_expiring ON idempotency_key (expires_at);
