@@ -19,12 +19,13 @@ sequenceDiagram
 
 The feature uses no database and no business logic: it only shows that the two stacks communicate.
 
-The code is in the repository [devgfe/polito-wa2-ticketing](https://github.com/devgfe/polito-wa2-ticketing):
+The work delivered for this milestone is tagged [`m3`](https://github.com/devgfe/polito-wa2-ticketing/tree/m3) in the repository [devgfe/polito-wa2-ticketing](https://github.com/devgfe/polito-wa2-ticketing) (release: [M3 – End-to-end feature](https://github.com/devgfe/polito-wa2-ticketing/releases/tag/m3)). The links below point to that tag:
 
 | Service | Files |
 |---|---|
-| Catalogue | [`services/catalogue/src/connectivity/`](https://github.com/devgfe/polito-wa2-ticketing/tree/main/services/catalogue/src/connectivity) (handler and service), registered in [`src/main.rs`](https://github.com/devgfe/polito-wa2-ticketing/blob/main/services/catalogue/src/main.rs) |
-| Inventory & orders | [`services/inventory-orders/src/main/kotlin/it/polito/wa2/inventoryorders/connectivity/`](https://github.com/devgfe/polito-wa2-ticketing/tree/main/services/inventory-orders/src/main/kotlin/it/polito/wa2/inventoryorders/connectivity) (controller and service) |
+| Catalogue | [`services/catalogue/src/connectivity/`](https://github.com/devgfe/polito-wa2-ticketing/tree/m3/services/catalogue/src/connectivity) (handler and service), registered in [`src/main.rs`](https://github.com/devgfe/polito-wa2-ticketing/blob/m3/services/catalogue/src/main.rs) |
+| Inventory & orders | [`services/inventory-orders/src/main/kotlin/it/polito/wa2/inventoryorders/connectivity/`](https://github.com/devgfe/polito-wa2-ticketing/tree/m3/services/inventory-orders/src/main/kotlin/it/polito/wa2/inventoryorders/connectivity) (controller and service) |
+| Tests | [`services/inventory-orders/src/test/kotlin/it/polito/wa2/inventoryorders/connectivity/`](https://github.com/devgfe/polito-wa2-ticketing/tree/m3/services/inventory-orders/src/test/kotlin/it/polito/wa2/inventoryorders/connectivity) (integration) and [`e2e/m3-connectivity.sh`](https://github.com/devgfe/polito-wa2-ticketing/blob/m3/e2e/m3-connectivity.sh) (end to end); the Rust tests are next to the code |
 
 ## 2. How to run it
 
