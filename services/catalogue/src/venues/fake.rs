@@ -1,5 +1,3 @@
-//! An in-memory `VenueRepository` for the tests: no database.
-
 use std::sync::{Arc, Mutex};
 
 use async_trait::async_trait;

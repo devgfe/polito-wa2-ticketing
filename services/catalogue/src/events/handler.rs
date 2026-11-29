@@ -11,12 +11,12 @@ use axum::{
 use serde::{Deserialize, Serialize};
 
 use super::domain::{Event, EventChanges, EventError, EventId, NewEvent};
-use super::domain::{VenueId, VenueSummary};
 use super::service::EventService;
 use crate::AppState;
 use crate::auth::CurrentUser;
 use crate::common::{self, Pagination, Violation};
 use crate::error::{AppError, FieldCode, FieldError, field};
+use crate::venues::domain::{VenueId, VenueSummary};
 
 // ---------- Router ----------
 
@@ -218,7 +218,7 @@ fn check_event_name(name: String) -> Result<String, Violation> {
 }
 
 fn parse_venue_id(value: String) -> Result<VenueId, Violation> {
-    common::parse_id(&value).map(VenueId)
+    common::parse_id(&value).map(VenueId::new)
 }
 
 fn optional<V, T>(
@@ -286,10 +286,10 @@ struct EventPageDto {
 impl From<VenueSummary> for VenueSummaryDto {
     fn from(v: VenueSummary) -> Self {
         Self {
-            id: v.id.0.to_string(),
-            name: v.name,
-            city: v.city,
-            time_zone: v.time_zone,
+            id: v.id.get().to_string(),
+            name: v.name.as_str().to_string(),
+            city: v.city.as_str().to_string(),
+            time_zone: v.time_zone.to_string(),
         }
     }
 }
@@ -338,12 +338,17 @@ mod tests {
     use crate::AppState;
     use crate::common::Pagination;
     use crate::events::domain::Event;
-    use crate::events::fake::{event, service_with};
+    use crate::events::fake::{broken_service, event, service_with};
+    use crate::events::service::EventService;
 
     use crate::venues::{service::VenueService, store::PgVenueRepository};
     use std::sync::Arc;
 
     fn app(events: Vec<Event>) -> axum::Router {
+        app_with(service_with(events))
+    }
+
+    fn app_with(events: EventService) -> axum::Router {
         // Pool "pigro": non si collega finché nessuno lo usa.
         let pool = PgPoolOptions::new()
             .connect_lazy("postgres://unused@localhost/unused")
@@ -356,7 +361,7 @@ mod tests {
                 default: 20,
                 max: 200,
             },
-            events: service_with(events),
+            events,
             venues,
         };
         router().with_state(state)
@@ -528,6 +533,21 @@ mod tests {
         let (status, _, body) = call(app(vec![]), "GET", "/api/v1/events/abc", None, None).await;
         assert_eq!(status, StatusCode::BAD_REQUEST);
         assert_eq!(body["code"], "malformed_request");
+    }
+
+    #[tokio::test]
+    async fn a_repository_failure_is_500_without_details() {
+        let (status, _, body) = call(
+            app_with(broken_service()),
+            "GET",
+            "/api/v1/events/1",
+            None,
+            None,
+        )
+        .await;
+        assert_eq!(status, StatusCode::INTERNAL_SERVER_ERROR);
+        assert_eq!(body["code"], "internal_error");
+        assert!(body.get("detail").is_none());
     }
 
     // --- list ---

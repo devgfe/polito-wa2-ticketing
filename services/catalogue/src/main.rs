@@ -1,3 +1,5 @@
+#[cfg(test)]
+mod architecture;
 mod auth;
 mod common;
 mod config;

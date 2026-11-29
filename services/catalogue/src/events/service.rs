@@ -4,7 +4,7 @@ use async_trait::async_trait;
 use uuid::Uuid;
 
 use super::domain::{Event, EventChanges, EventError, EventId, NewEvent};
-use super::domain::{VenueId, VenueSummary};
+use crate::venues::domain::{VenueId, VenueSummary};
 
 // ---------- La porta ----------
 
@@ -117,7 +117,16 @@ impl EventService {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::events::fake::{event, new_event, service_with, venue};
+    use crate::events::fake::{broken_service, event, new_event, service_with, venue};
+
+    #[tokio::test]
+    async fn a_failure_of_the_repository_reaches_the_caller() {
+        let service = broken_service();
+        let created = service.create_event(new_event(3, Uuid::new_v4())).await;
+        assert!(matches!(created, Err(EventError::Storage(_))));
+        let found = service.get_event(EventId(1), None).await;
+        assert!(matches!(found, Err(EventError::Storage(_))));
+    }
 
     // --- create ---
 
@@ -128,7 +137,7 @@ mod tests {
             .create_event(new_event(99, Uuid::new_v4()))
             .await
             .unwrap_err();
-        assert_eq!(err, EventError::UnknownVenue(VenueId(99)));
+        assert_eq!(err, EventError::UnknownVenue(VenueId::new(99)));
     }
 
     #[tokio::test]
@@ -139,7 +148,7 @@ mod tests {
             .await
             .unwrap();
         assert!(!event.is_published());
-        assert_eq!(event.venue.city, "Torino");
+        assert_eq!(event.venue.city.as_str(), "Torino");
     }
 
     // --- get ---
@@ -241,14 +250,14 @@ mod tests {
         let owner = Uuid::new_v4();
         let service = service_with(vec![event(1, owner, false)]);
         let changes = EventChanges {
-            venue_id: Some(VenueId(99)),
+            venue_id: Some(VenueId::new(99)),
             ..Default::default()
         };
         let err = service
             .update_event(EventId(1), owner, changes)
             .await
             .unwrap_err();
-        assert_eq!(err, EventError::UnknownVenue(VenueId(99)));
+        assert_eq!(err, EventError::UnknownVenue(VenueId::new(99)));
     }
 
     #[tokio::test]
@@ -256,7 +265,7 @@ mod tests {
         let owner = Uuid::new_v4();
         let service = service_with(vec![event(1, owner, true)]);
         let changes = EventChanges {
-            venue_id: Some(VenueId(4)),
+            venue_id: Some(VenueId::new(4)),
             ..Default::default()
         };
         let err = service

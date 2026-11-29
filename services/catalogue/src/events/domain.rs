@@ -1,24 +1,12 @@
 use chrono::{DateTime, NaiveDateTime, Utc};
 use uuid::Uuid;
 
+use crate::venues::domain::{VenueId, VenueSummary};
+
 // ---------- Identificatori ----------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct EventId(pub i64);
-
-// ---------- Tipi di venues usati da events ----------
-// TODO(merge): VenueId e VenueSummary appartengono a venues.
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct VenueId(pub i64);
-
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct VenueSummary {
-    pub id: VenueId,
-    pub name: String,
-    pub city: String,
-    pub time_zone: String,
-}
 
 // ---------- Evento ----------
 
@@ -59,7 +47,7 @@ pub struct EventChanges {
 pub enum EventError {
     #[error("event {} does not exist", .0.0)]
     NotFound(EventId),
-    #[error("venue {} does not exist", .0.0)]
+    #[error("venue {} does not exist", .0.get())]
     UnknownVenue(VenueId),
     #[error("only the organizer of the event can change it")]
     Forbidden,
@@ -109,16 +97,12 @@ impl Event {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::events::fake::venue;
 
     fn draft() -> Event {
         Event {
             id: EventId(1),
-            venue: VenueSummary {
-                id: VenueId(3),
-                name: "Teatro Regio".into(),
-                city: "Torino".into(),
-                time_zone: "Europe/Rome".into(),
-            },
+            venue: venue(3, "Torino"),
             organizer_id: Uuid::nil(),
             name: "Aurora Quartet".into(),
             currency: "EUR".into(),
@@ -156,7 +140,7 @@ mod tests {
     #[test]
     fn a_draft_can_change_everything() {
         let changes = EventChanges {
-            venue_id: Some(VenueId(9)),
+            venue_id: Some(VenueId::new(9)),
             currency: Some("USD".into()),
             ..Default::default()
         };
@@ -172,7 +156,7 @@ mod tests {
         assert_eq!(published().ensure_changeable(&rename), Ok(()));
 
         let move_venue = EventChanges {
-            venue_id: Some(VenueId(9)),
+            venue_id: Some(VenueId::new(9)),
             ..Default::default()
         };
         assert_eq!(
