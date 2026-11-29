@@ -37,7 +37,6 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
             is SeatTaken -> Triple(409, "seat_taken", "Seat taken")
             is SeatNotHeld -> Triple(409, "seat_not_held", "Seat not held")
             is SeatAlreadyOrdered -> Triple(409, "seat_already_ordered", "Seat already ordered")
-            is IdempotencyKeyInUse -> Triple(409, "idempotency_key_in_use", "Idempotency key in use")
             is HoldLimitReached -> Triple(409, "hold_limit_reached", "Hold limit reached")
             is SalesClosed -> Triple(409, "sales_closed", "Sales closed")
             is HoldChanged -> Triple(412, "hold_changed", "Hold changed")

@@ -16,6 +16,12 @@ interface SessionSeatRepository {
 
     /** The seat in its current state; null if the session has no such seat. */
     fun find(id: SessionSeatId): SessionSeat?
+        
+    /**
+     * Makes the other requests of this customer wait until the end of the transaction,
+     * so that two of them never count the holds of the customer at the same time (ADR-0003).
+     */
+    fun lockCustomer(customer: CustomerId)
 
     /** How many seats of the session the customer holds at now, not counting the seat except. */
     fun countActiveHolds(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int

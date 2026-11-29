@@ -124,7 +124,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict", description: "A seat is not held by the caller (code seat_not_held), a seat is already in another pending or paid order (code seat_already_ordered), or a request with the same Idempotency-Key is still in progress (code idempotency_key_in_use)." }
+        "409": { $ref: "#/components/responses/Conflict", description: "A seat is not held by the caller (code seat_not_held), or a seat is already in another pending or paid order (code seat_already_ordered)." }
         "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the body or the Idempotency-Key header breaks the rules of its type (code validation_failed), or the Idempotency-Key was used for a different request (code idempotency_key_reused)." }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -695,7 +695,7 @@ components:
         code:
           description: "Stable error code (open enum)."
           type: string
-          enum: [malformed_request, validation_failed, idempotency_key_reused, idempotency_key_in_use, unauthorized, forbidden, not_found, method_not_allowed, not_acceptable, unsupported_media_type, seat_taken, seat_not_held, seat_already_ordered, hold_changed, hold_limit_reached, sales_closed, order_not_cancellable, rate_limited, payments_unavailable, service_unavailable, internal_error]
+          enum: [malformed_request, validation_failed, idempotency_key_reused, unauthorized, forbidden, not_found, method_not_allowed, not_acceptable, unsupported_media_type, seat_taken, seat_not_held, seat_already_ordered, hold_changed, hold_limit_reached, sales_closed, order_not_cancellable, rate_limited, payments_unavailable, service_unavailable, internal_error]
           examples: [seat_taken]
         errors: { description: "Only when code is validation_failed.", type: array, items: { $ref: "#/components/schemas/FieldError" } }
 

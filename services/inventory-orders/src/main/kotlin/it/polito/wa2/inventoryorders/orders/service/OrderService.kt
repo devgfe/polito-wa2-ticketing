@@ -2,7 +2,6 @@ package it.polito.wa2.inventoryorders.orders.service
 
 import it.polito.wa2.inventoryorders.common.CustomerId
 import it.polito.wa2.inventoryorders.config.OrdersProperties
-import it.polito.wa2.inventoryorders.errors.IdempotencyKeyInUse
 import it.polito.wa2.inventoryorders.errors.IdempotencyKeyReused
 import it.polito.wa2.inventoryorders.errors.SeatAlreadyOrdered
 import it.polito.wa2.inventoryorders.errors.SeatNotHeld
@@ -13,7 +12,6 @@ import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
 import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.OrderItem
 import it.polito.wa2.inventoryorders.orders.domain.RequestHash
-import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
@@ -53,9 +51,12 @@ class OrderService(
     /** A new PENDING order with seats held by the customer, or the order already created with this key. */
     @Transactional
     fun createOrder(customer: CustomerId, key: IdempotencyKey, input: NewOrder): Order {
-        val requestHash = requestHash(input)
+        // 1. One request of this customer at a time: a parallel retry with the same key
+        //    waits here, then finds the order saved by the first one (ADR-0005)
+        orders.lockCustomer(customer)
 
-        // 1. Key already used: same request → the saved order; different request → 422 (ADR-0005)
+        // 2. Key already used: same request → the saved order; different request → 422 (ADR-0005)
+        val requestHash = requestHash(input)
         val saved = orders.findByIdempotencyKey(customer, key)
         if (saved != null) {
             if (saved.requestHash != requestHash) throw IdempotencyKeyReused()
@@ -63,36 +64,27 @@ class OrderService(
             return saved.order
         }
 
-        // 2. Every seat must be held by the customer and in no other open order
+        // 3. Every seat must be held by the customer and in no open order;
+        //    the lock on each seat keeps other requests from changing it until the order is saved
         val now = now()
-        val seats = input.items
-            .sortedBy { it.seat }
+        val items = input.items
+            .sortedBy { it.seat }       // seats are always locked in the same order
             .map { item ->
                 val held = heldSeats.lockHeldSeat(input.session, item.seat, customer, now)
                     ?: throw SeatNotHeld(item.seat)
-                // After the lock, an order just committed by a parallel request is visible
-                if (orders.isInOpenOrder(input.session, item.seat)) {
-                    // that request had our key: this one is its retry
-                    if (orders.findByIdempotencyKey(customer, key) != null) throw IdempotencyKeyInUse()
-                    throw SeatAlreadyOrdered(item.seat)
-                }
-                item to held
+                if (orders.isInOpenOrder(input.session, item.seat)) throw SeatAlreadyOrdered(item.seat)
+                OrderItem(item.seat, item.holder, held.price)
             }
 
+        // 4. Save order and key, valid for idempotencyKeyTtl from now
         val draft = OrderDraft(
             session = input.session,
             customer = customer,
             customerEmail = input.customerEmail,
             orderedAt = now,
-            items = seats.map { (item, held) -> OrderItem(item.seat, item.holder, held.price) },
+            items = items,
         )
-
-        // 3. Save order and key, valid for idempotencyKeyTtl from now; a parallel request with the same key but other seats fails here
-        val order = try {
-            orders.create(draft, key, requestHash, now.plus(props.idempotencyKeyTtl))
-        } catch (ex: DataIntegrityViolationException) {
-            throw IdempotencyKeyInUse()
-        }
+        val order = orders.create(draft, key, requestHash, now.plus(props.idempotencyKeyTtl))
 
         // TODO(saga): call createPayment outside this transaction and store the PayPal link (ADR-0004, ADR-0005)
         return order

@@ -54,6 +54,14 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
         .seatParams(id)
         .query { rs, _ -> rs.toSessionSeat(id) }
         .optional().orElse(null)
+    
+    /** An advisory lock on the customer: PostgreSQL releases it by itself at commit or rollback. */
+    override fun lockCustomer(customer: CustomerId) {
+        jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:customer))")
+            .param("customer", customer.value.toString())
+            .query { _, _ -> }
+            .list()
+    }
 
     override fun countActiveHolds(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int =
         jdbc.sql(

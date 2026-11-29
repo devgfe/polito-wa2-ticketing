@@ -43,8 +43,10 @@ class HoldService(
         val onSale = seats.isOnSale(id.session, now) ?: throw NotFound("${id.session}")
         if (!onSale) throw SalesClosed(id.session)
 
-        // 2. Limit per customer; the requested seat is not counted, so repeating the POST is not refused
+        // 2. Limit per customer: the lock makes parallel requests of this customer count one after the other;
+        seats.lockCustomer(customer)
         val limit = props.maxHoldsPerSession
+        // the requested seat is not counted, so repeating the POST is not refused
         if (seats.countActiveHolds(customer, id.session, id.seat, now) >= limit) {
             throw HoldLimitReached(limit)
         }

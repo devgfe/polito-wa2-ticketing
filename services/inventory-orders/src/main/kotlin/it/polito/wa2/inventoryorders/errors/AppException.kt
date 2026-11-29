@@ -43,9 +43,6 @@ class SeatNotHeld(seat: SeatRef) : AppException("seat $seat is not held by the c
 /** An order names a seat already in a PENDING or PAID order. → 409 seat_already_ordered */
 class SeatAlreadyOrdered(seat: SeatRef) : AppException("seat $seat is already in another order")
 
-/** Another request with the same Idempotency-Key is still being processed (ADR-0005). → 409 idempotency_key_in_use */
-class IdempotencyKeyInUse : AppException("a request with this Idempotency-Key is still in progress: retry it")
-
 // ---- A dependency failed (server-owned) ----
 
 /** createPayment timed out or failed; the order stays PENDING (ADR-0004). → 503 + Retry-After */

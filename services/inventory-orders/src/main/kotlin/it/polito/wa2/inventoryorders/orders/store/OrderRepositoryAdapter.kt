@@ -35,6 +35,13 @@ class OrderRepositoryAdapter(
     private val keys: IdempotencyKeyJpaRepository,
     private val em: EntityManager,
 ) : OrderRepository {
+    
+    /** The same advisory lock as the holds: PostgreSQL releases it by itself at commit or rollback. */
+    override fun lockCustomer(customer: CustomerId) {
+        em.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(hashtext(:customer))")
+            .setParameter("customer", customer.value.toString())
+            .singleResult
+    }
 
     override fun findByIdempotencyKey(customer: CustomerId, key: IdempotencyKey): KeyedOrder? {
         val saved = keys.findByIdOrNull(IdempotencyKeyId(customer.value, key.value)) ?: return null
@@ -83,7 +90,6 @@ class OrderRepositoryAdapter(
                 expiresAt = keyExpiresAt,
             )
         )
-        em.flush() // a key already used fails here, inside this call
         return order.toOrder(rows)
     }
 

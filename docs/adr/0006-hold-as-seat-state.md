@@ -12,9 +12,12 @@ In our schema each seat of a session is already one record of the table `session
 
 ## Decision
 - **A hold is the HELD state of a `session_seat` record**, with no identifier of its own. Every hold gets a new token, so two holds of the same seat at different moments can be told apart.
-- **API:** the hold is a sub-resource of the seat of a session, `/events/{eventId}/sessions/{sessionId}/seats/{sectorId}/{row}/{number}/hold`. `POST` on it holds the seat, with no body: it answers 201 with `Location` and `ETag` (the token) when the seat is held now, and 200 with the same hold and token when the caller already holds it, without extending its expiry, so a client can repeat the request after a network error. `GET` reads the hold. `DELETE` requires `If-Match` with the token: it releases the seat and answers 204 if the seat is still held with that token, or no longer held at all; it answers 412 if the seat is held with another token, and 400 if `If-Match` is missing.
+- **API:** the hold is a sub-resource of the seat of a session, `/events/{eventId}/sessions/{sessionId}/seats/{sectorId}/{row}/{number}/hold`.
+  - `POST` holds the seat, with no body. It answers 201 with `Location` and `ETag` (the token) when the seat is held now, and 200 with the same hold and token when the caller already holds it, without extending its expiry, so a client can repeat the request after a network error.
+  - `GET` reads the hold of the caller, with its token in `ETag`.
+  - `DELETE` releases the seat and requires `If-Match` with the token, exactly as `ETag` gave it. It answers 204 if the seat was held with that token, or is no longer held at all; 412 if the seat is held with another token. A missing `If-Match` is 400; one that is not a token (for example `*`, or a list of tokens) is 422.
 - **A basket of up to four seats is up to four POSTs.** If one seat is taken, only that request fails with 409 and the customer picks another seat; the others stay held.
-- **The order names its session once**, as a `SessionRef` (`eventId`, `sessionId`), **and lists its seats as `SeatRef`**; Inventory & orders checks that they are held by the caller.
+- **The order names its session once**, as a `SessionRef` (`eventId`, `sessionId`), **and lists its seats as `SeatRef`**; Inventory & orders checks that the caller holds each of them and that none is already in a PENDING or PAID order (ADR-0003).
 
 ## Rejected
 - **Hold as a resource with its own id, in a table of its own.** It would also protect against a late DELETE, but it changes how overselling is prevented (ADR-0003) and makes the seat map read two tables; the token gives the same protection with one column.

@@ -20,6 +20,12 @@ data class MaxRows(val value: Int) {
 
 /** Port on the tables orders, order_item and idempotency_key. */
 interface OrderRepository {
+    
+    /**
+     * Makes the other requests of this customer wait until the end of the transaction,
+     * so that two of them never create an order at the same time (ADR-0005).
+     */
+    fun lockCustomer(customer: CustomerId)
 
     /** The order created by this customer with this key; null if the key was never used. */
     fun findByIdempotencyKey(customer: CustomerId, key: IdempotencyKey): KeyedOrder?
@@ -27,10 +33,7 @@ interface OrderRepository {
     /** Whether the seat is in a PENDING or PAID order. Call it after locking the seat. */
     fun isInOpenOrder(session: SessionRef, seat: SeatRef): Boolean
 
-    /**
-     * Saves a new PENDING order, its items and its Idempotency-Key, valid until keyExpiresAt (ADR-0005).
-     * Throws DataIntegrityViolationException if the customer has already used the key.
-     */
+    /** Saves a new PENDING order, its items and its Idempotency-Key, valid until keyExpiresAt (ADR-0005). */
     fun create(draft: OrderDraft, key: IdempotencyKey, requestHash: RequestHash, keyExpiresAt: Instant): Order
 
     /** The orders of the customer, newest first, after the cursor (null: from the first), at most maxRows. */
