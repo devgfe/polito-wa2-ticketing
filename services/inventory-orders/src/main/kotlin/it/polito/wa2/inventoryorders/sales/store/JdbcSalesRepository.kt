@@ -5,14 +5,10 @@ import it.polito.wa2.inventoryorders.sales.domain.EventSales
 import it.polito.wa2.inventoryorders.sales.domain.PriceTierSales
 import it.polito.wa2.inventoryorders.sales.domain.SessionSales
 import it.polito.wa2.inventoryorders.orders.domain.Money
+import it.polito.wa2.inventoryorders.sales.service.SalesRepository
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.util.UUID
-
-interface SalesRepository {
-    fun findEventInfo(eventId: Long): EventInfo?
-    fun findEventSales(eventId: Long, currency: String): EventSales?
-}
 
 @Repository
 class JdbcSalesRepository(private val jdbc: JdbcClient) : SalesRepository {
@@ -34,7 +30,6 @@ class JdbcSalesRepository(private val jdbc: JdbcClient) : SalesRepository {
         .optional().orElse(null)
 
     override fun findEventSales(eventId: Long, currency: String): EventSales? {
-        // 1. Get all sessions for the event
         val sessionIds = jdbc.sql(
             """
             SELECT id FROM session WHERE event_id = :eventId ORDER BY id
@@ -45,8 +40,7 @@ class JdbcSalesRepository(private val jdbc: JdbcClient) : SalesRepository {
             .list()
 
         if (sessionIds.isEmpty()) {
-            // Check if event exists at all
-            val eventExists = jdbc.sql("SELECT 1 FROM event WHERE event_id = :eventId".replace("event_id", "id"))
+            val eventExists = jdbc.sql("SELECT 1 FROM event WHERE id = :eventId")
                 .param("eventId", eventId)
                 .query(Int::class.java)
                 .optional().isPresent
@@ -59,7 +53,6 @@ class JdbcSalesRepository(private val jdbc: JdbcClient) : SalesRepository {
         var totalEventCents = 0L
 
         for (sessionId in sessionIds) {
-            // Get price tiers for this session
             val priceTiers = jdbc.sql(
                 """
                 SELECT p.id as price_tier_id, p.price,
