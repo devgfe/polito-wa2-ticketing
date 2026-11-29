@@ -3,7 +3,6 @@ package it.polito.wa2.inventoryorders.sales.service
 import it.polito.wa2.inventoryorders.errors.Forbidden
 import it.polito.wa2.inventoryorders.errors.NotFound
 import it.polito.wa2.inventoryorders.sales.domain.EventSales
-import it.polito.wa2.inventoryorders.sales.store.SalesRepository
 import it.polito.wa2.inventoryorders.orders.domain.Money
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
