@@ -87,6 +87,9 @@ services:
       PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory_orders
       PAYMENTS_URL: http://payments:8080
+      CATALOGUE_URL: http://catalogue:8080   # Milestone 3: Catalogue on the compose network
+    ports:
+      - "3002:8080"                          # Milestone 3: reachable from the host for curl
     depends_on:
       postgres:
         condition: service_healthy
