@@ -16,6 +16,9 @@ spring:
     password: inventory_orders
     hikari:
       maximum-pool-size: 10                # sized on what the database accepts, not on the threads
+      connection-timeout: 1000             # wait at most 1 s for a free connection, then fail
+      data-source-properties:
+        options: "-c lock_timeout=1s"      # wait at most 1 s for a lock held by another transaction
   jpa:
     open-in-view: false                    # no database access while the response is written
     hibernate:

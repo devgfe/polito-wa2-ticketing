@@ -11,10 +11,10 @@ sealed class AppException(val detail: String) : RuntimeException(detail)
 
 // ---- The request is wrong (client-owned) ----
 
-/** The request cannot be read: malformed body, missing header, path value or header of the wrong form. → 400 malformed_request */
+/** The request cannot be read: not JSON, unknown or missing field, missing parameter or header, a value not of its base type. → 400 malformed_request */
 class MalformedRequest(detail: String) : AppException(detail)
 
-/** One or more fields are invalid; all of them are reported. → 422 validation_failed */
+/** A value that its type refuses; errors names it. → 422 validation_failed */
 class ValidationFailed(val errors: List<FieldViolation>) : AppException("the request has invalid fields")
 
 /** The Idempotency-Key was already used by this customer for a different body (ADR-0005). → 422 */
@@ -40,7 +40,7 @@ class HoldChanged(seat: SeatRef) : AppException("seat $seat is held with another
 /** An order names a seat that the customer does not hold (ADR-0006). → 409 seat_not_held */
 class SeatNotHeld(seat: SeatRef) : AppException("seat $seat is not held by the customer")
 
-/** An order names a seat already in another PENDING or PAID order of the customer. → 409 seat_already_ordered */
+/** An order names a seat already in a PENDING or PAID order. → 409 seat_already_ordered */
 class SeatAlreadyOrdered(seat: SeatRef) : AppException("seat $seat is already in another order")
 
 /** Another request with the same Idempotency-Key is still being processed (ADR-0005). → 409 idempotency_key_in_use */
@@ -51,5 +51,5 @@ class IdempotencyKeyInUse : AppException("a request with this Idempotency-Key is
 /** createPayment timed out or failed; the order stays PENDING (ADR-0004). → 503 + Retry-After */
 class PaymentsUnavailable(detail: String) : AppException(detail)
 
-/** One invalid field, in the errors[] of a 422 (FieldError in openapi.yaml). */
+/** One invalid value, in the errors[] of a 422 (FieldError in openapi.yaml). */
 data class FieldViolation(val field: String, val code: String, val detail: String)

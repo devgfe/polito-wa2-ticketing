@@ -1,9 +1,9 @@
 package it.polito.wa2.inventoryorders.orders.store
 
+import it.polito.wa2.inventoryorders.common.Cents
 import it.polito.wa2.inventoryorders.common.CustomerId
 import it.polito.wa2.inventoryorders.common.SeatRef
 import it.polito.wa2.inventoryorders.common.SessionRef
-import it.polito.wa2.inventoryorders.orders.domain.Cents
 import it.polito.wa2.inventoryorders.orders.service.HeldSeat
 import it.polito.wa2.inventoryorders.orders.service.HeldSeatRepository
 import org.springframework.jdbc.core.simple.JdbcClient
@@ -11,13 +11,13 @@ import org.springframework.stereotype.Repository
 import java.time.Instant
 import java.time.ZoneOffset
 
-/** Adapter of HeldSeatRepository on session_seat, with visible SQL like the holds (ADR-0002). */
+/** Adapter of HeldSeatRepository on session_seat, in SQL like the holds (ADR-0002). */
 @Repository
 class JdbcHeldSeatRepository(private val jdbc: JdbcClient) : HeldSeatRepository {
 
     /**
-     * Locks the record of session_seat until commit, only if the customer holds it and the hold is not expired at `now`.
-     * FOR NO KEY UPDATE OF ss locks the seat alone, not its price tier.
+     * Locks the seat only if the customer holds it and the hold has not expired.
+     * FOR NO KEY UPDATE OF ss locks the seat, not its price tier.
      */
     override fun lockHeldSeat(session: SessionRef, seat: SeatRef, customer: CustomerId, now: Instant): HeldSeat? =
         jdbc.sql(
@@ -32,8 +32,8 @@ class JdbcHeldSeatRepository(private val jdbc: JdbcClient) : HeldSeatRepository 
             FOR NO KEY UPDATE OF ss
             """
         )
-            .param("eventId", session.eventId)
-            .param("sessionId", session.sessionId)
+            .param("eventId", session.eventId.value)
+            .param("sessionId", session.sessionId.value)
             .param("sectorId", seat.sectorId)
             .param("row", seat.row)
             .param("number", seat.number)

@@ -4,27 +4,44 @@ import it.polito.wa2.inventoryorders.common.CustomerId
 import it.polito.wa2.inventoryorders.config.OrdersProperties
 import it.polito.wa2.inventoryorders.errors.IdempotencyKeyInUse
 import it.polito.wa2.inventoryorders.errors.IdempotencyKeyReused
-import it.polito.wa2.inventoryorders.errors.SeatNotHeld
 import it.polito.wa2.inventoryorders.errors.SeatAlreadyOrdered
+import it.polito.wa2.inventoryorders.errors.SeatNotHeld
+import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.NewOrder
 import it.polito.wa2.inventoryorders.orders.domain.Order
-import it.polito.wa2.inventoryorders.orders.domain.OrderCursor
 import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
+import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.OrderItem
-import it.polito.wa2.inventoryorders.orders.domain.PageLimit
+import it.polito.wa2.inventoryorders.orders.domain.RequestHash
 import org.springframework.dao.DataIntegrityViolationException
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
 import java.time.Clock
+import java.time.Instant
 import java.time.temporal.ChronoUnit
 import java.util.HexFormat
-import java.util.UUID
+
+/** Where a page of orders starts: after this order, in the list sorted newest first. */
+data class OrderCursor(val orderedAt: Instant, val id: OrderId) {
+    companion object
+}
+
+/** How many orders a page has. */
+data class PageLimit(val value: Int) {
+    init { require(value in 1..MAX) { "a page has 1 to $MAX orders" } }
+    override fun toString() = value.toString()
+
+    companion object {
+        const val DEFAULT = 20
+        const val MAX = 200
+    }
+}
 
 /** A page of orders, and the cursor of the next page (null on the last one). */
 data class OrderPage(val orders: List<Order>, val next: OrderCursor?)
 
-/** The use cases of the orders: create, list (ADR-0005). */
+/** The use cases of the orders: create and list (ADR-0005). */
 @Service
 class OrderService(
     private val orders: OrderRepository,
@@ -35,7 +52,7 @@ class OrderService(
 
     /** A new PENDING order with seats held by the customer, or the order already created with this key. */
     @Transactional
-    fun createOrder(customer: CustomerId, key: UUID, input: NewOrder): Order {
+    fun createOrder(customer: CustomerId, key: IdempotencyKey, input: NewOrder): Order {
         val requestHash = requestHash(input)
 
         // 1. Key already used: same request → the saved order; different request → 422 (ADR-0005)
@@ -45,15 +62,15 @@ class OrderService(
             // TODO(saga): if the order is still PENDING without a payment, call createPayment again (ADR-0004)
             return saved.order
         }
-        
-        // 2. Every seat must be held by the customer and in no other open order; seats are locked in one fixed order
-        val now = clock.instant().truncatedTo(ChronoUnit.MICROS)     // PostgreSQL keeps microseconds
+
+        // 2. Every seat must be held by the customer and in no other open order
+        val now = now()
         val seats = input.items
-            .sortedWith(compareBy({ it.seat.sectorId }, { it.seat.row }, { it.seat.number }))
+            .sortedBy { it.seat }
             .map { item ->
                 val held = heldSeats.lockHeldSeat(input.session, item.seat, customer, now)
                     ?: throw SeatNotHeld(item.seat)
-                // After the lock: an order that a parallel request has just committed is visible
+                // After the lock, an order just committed by a parallel request is visible
                 if (orders.isInOpenOrder(input.session, item.seat)) {
                     // that request had our key: this one is its retry
                     if (orders.findByIdempotencyKey(customer, key) != null) throw IdempotencyKeyInUse()
@@ -70,9 +87,9 @@ class OrderService(
             items = seats.map { (item, held) -> OrderItem(item.seat, item.holder, held.price) },
         )
 
-        // 3. Save order and key; a parallel request with the same key but other seats loses here
+        // 3. Save order and key, valid for idempotencyKeyTtl from now; a parallel request with the same key but other seats fails here
         val order = try {
-            orders.create(draft, key, requestHash, props.idempotencyKeyTtl)
+            orders.create(draft, key, requestHash, now.plus(props.idempotencyKeyTtl))
         } catch (ex: DataIntegrityViolationException) {
             throw IdempotencyKeyInUse()
         }
@@ -81,7 +98,7 @@ class OrderService(
         return order
     }
 
-    /** The orders of the customer, newest first, one page at a time, by keyset on (orderedAt, id). */
+    /** The orders of the customer, newest first, one page at a time. */
     @Transactional(readOnly = true)
     fun listOrders(customer: CustomerId, after: OrderCursor?, limit: PageLimit): OrderPage {
         val rows = orders.page(customer, after, MaxRows(limit.value + 1))     // one more: is there a next page?
@@ -91,13 +108,13 @@ class OrderService(
     }
 
     /**
-     * Fingerprint of the body, to recognise a key reused for a different purchase (ADR-0005).
-     * Every field is written after its length, so two different requests never give the same text.
+     * Fingerprint of the request, to tell a retry from a key reused for another purchase (ADR-0005).
+     * Each field is preceded by its length, so two different requests never give the same text.
      */
-    private fun requestHash(input: NewOrder): String {
+    private fun requestHash(input: NewOrder): RequestHash {
         val fields = buildList {
-            add(input.session.eventId.toString())
-            add(input.session.sessionId.toString())
+            add(input.session.eventId.value.toString())
+            add(input.session.sessionId.value.toString())
             add(input.customerEmail.value)
             input.items.forEach {
                 add(it.seat.sectorId.toString())
@@ -108,6 +125,10 @@ class OrderService(
             }
         }
         val text = fields.joinToString("") { "${it.length}:$it" }
-        return HexFormat.of().formatHex(MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8)))
+        val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
+        return RequestHash(HexFormat.of().formatHex(digest))
     }
+    
+    /** The current time, to the microsecond: the precision that PostgreSQL keeps. */
+    private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 }

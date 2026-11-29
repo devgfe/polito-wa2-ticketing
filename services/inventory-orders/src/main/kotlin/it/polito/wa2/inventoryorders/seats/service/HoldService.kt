@@ -8,16 +8,26 @@ import it.polito.wa2.inventoryorders.errors.HoldLimitReached
 import it.polito.wa2.inventoryorders.errors.NotFound
 import it.polito.wa2.inventoryorders.errors.SalesClosed
 import it.polito.wa2.inventoryorders.errors.SeatTaken
+import it.polito.wa2.inventoryorders.seats.domain.HoldToken
 import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.time.Clock
-import java.util.UUID
+import java.time.Instant
+import java.time.temporal.ChronoUnit
 
-/** Outcome of placeHold: the held seat, and whether the hold was created now (201) or already existed (200). */
-data class PlaceHoldResult(val seat: SessionSeat.Held, val created: Boolean)
+/** Result of placeHold: in both cases the caller now holds the seat. */
+sealed interface PlaceHoldResult {
+    val seat: SessionSeat.Held
 
-/** The use cases of the holds: place, read, release, list. */
+    /** Held now: 201 (ADR-0006). */
+    data class Placed(override val seat: SessionSeat.Held) : PlaceHoldResult
+
+    /** Already held by the caller: 200, with the same token and expiry (ADR-0006). */
+    data class AlreadyHeld(override val seat: SessionSeat.Held) : PlaceHoldResult
+}
+
+/** The use cases of the holds: place, read, release, list. Each one reads the clock once. */
 @Service
 class HoldService(
     private val seats: SessionSeatRepository,
@@ -27,44 +37,45 @@ class HoldService(
 
     @Transactional
     fun placeHold(id: SessionSeatId, customer: CustomerId): PlaceHoldResult {
-        val now = clock.instant()
+        val now = now()
 
         // 1. The session exists and its sales are open
         val onSale = seats.isOnSale(id.session, now) ?: throw NotFound("${id.session}")
         if (!onSale) throw SalesClosed(id.session)
 
-        // 2. Limit per customer; the requested seat is excluded, so a repeated POST is not refused
+        // 2. Limit per customer; the requested seat is not counted, so repeating the POST is not refused
         val limit = props.maxHoldsPerSession
         if (seats.countActiveHolds(customer, id.session, id.seat, now) >= limit) {
             throw HoldLimitReached(limit)
         }
 
-        // 3. The conditional UPDATE decides who gets the seat (ADR-0003)
-        val held = seats.tryHold(id, customer, props.holdTtl)
-        if (held != null) return PlaceHoldResult(held, created = true)
+        // 3. One conditional UPDATE decides who gets the seat (ADR-0003)
+        seats.tryHold(id, customer, now, now.plus(props.holdTtl))?.let { return PlaceHoldResult.Placed(it) }
 
-        // 4. No record changed: read the seat to know why (ADR-0003)
+        // 4. No row changed: read the seat to know why (ADR-0003)
         val current = seats.find(id) ?: throw NotFound("seat ${id.seat} of ${id.session}")
-        val mine = current.heldBy(customer, now)
-        if (mine != null) return PlaceHoldResult(mine, created = false)   // already mine: 200, expiry unchanged
+        current.heldBy(customer, now)?.let { return PlaceHoldResult.AlreadyHeld(it) }
         throw SeatTaken(id.seat)
     }
 
     @Transactional(readOnly = true)
     fun getHold(id: SessionSeatId, customer: CustomerId): SessionSeat.Held =
-        seats.find(id)?.heldBy(customer, clock.instant())
+        seats.find(id)?.heldBy(customer, now())
             ?: throw NotFound("hold of seat ${id.seat} of ${id.session}")
 
     @Transactional
-    fun releaseHold(id: SessionSeatId, customer: CustomerId, token: UUID) {
+    fun releaseHold(id: SessionSeatId, customer: CustomerId, token: HoldToken) {
         if (seats.release(id, customer, token)) return    // released now: 204
 
         val current = seats.find(id) ?: throw NotFound("seat ${id.seat} of ${id.session}")
-        if (current.isHeldAt(clock.instant())) throw HoldChanged(id.seat)    // a newer hold: 412
-        // FREE, SOLD or expired: no longer held, 204 (ADR-0006)
+        if (current.isHeldAt(now())) throw HoldChanged(id.seat)    // held with another token: 412
+        // Free, sold or expired: no longer held, 204 (ADR-0006)
     }
 
     @Transactional(readOnly = true)
     fun listHolds(customer: CustomerId): List<SessionSeat.Held> =
-        seats.activeHolds(customer, clock.instant())
+        seats.activeHolds(customer, now())
+
+    /** The current time, to the microsecond: the precision that PostgreSQL keeps. */
+    private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 }

@@ -1,31 +1,30 @@
 package it.polito.wa2.inventoryorders.seats.store
 
 import it.polito.wa2.inventoryorders.common.CustomerId
+import it.polito.wa2.inventoryorders.common.EventId
 import it.polito.wa2.inventoryorders.common.SeatRef
+import it.polito.wa2.inventoryorders.common.SessionId
 import it.polito.wa2.inventoryorders.common.SessionRef
 import it.polito.wa2.inventoryorders.common.SessionSeatId
 import it.polito.wa2.inventoryorders.seats.domain.Hold
+import it.polito.wa2.inventoryorders.seats.domain.HoldToken
 import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
 import it.polito.wa2.inventoryorders.seats.service.SessionSeatRepository
 import org.springframework.jdbc.core.simple.JdbcClient
 import org.springframework.stereotype.Repository
 import java.sql.ResultSet
-import java.time.Duration
 import java.time.Instant
 import java.time.OffsetDateTime
 import java.time.ZoneOffset
 import java.util.UUID
 
-/**
- * Full key of one record of session_seat. The venue is not in the API:
- * it comes from the event (ADR-0003), so the whole primary key index is used.
- */
+/** The full primary key of a row of session_seat. The venue is not in the API: it comes from the event (ADR-0003). */
 private const val SEAT_KEY = """
     event_id = :eventId AND session_id = :sessionId
     AND venue_id = (SELECT venue_id FROM event WHERE id = :eventId)
     AND sector_id = :sectorId AND row = :row AND number = :number"""
 
-/** Adapter of SessionSeatRepository on PostgreSQL, with visible SQL. */
+/** Adapter of SessionSeatRepository on PostgreSQL, in SQL. */
 @Repository
 class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepository {
 
@@ -39,8 +38,8 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
         WHERE s.event_id = :eventId AND s.id = :sessionId
         """
     )
-        .param("eventId", session.eventId)
-        .param("sessionId", session.sessionId)
+        .param("eventId", session.eventId.value)
+        .param("sessionId", session.sessionId.value)
         .param("now", now.atOffset(ZoneOffset.UTC))
         .query { rs, _ -> rs.getBoolean("on_sale") }
         .optional().orElse(null)
@@ -71,27 +70,28 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
             .param("now", now.atOffset(ZoneOffset.UTC))
             .query(Long::class.java).single().toInt()
 
-    /** The UPDATE of ADR-0003; RETURNING gives back the new token and expiry in the same statement. */
-    override fun tryHold(id: SessionSeatId, customer: CustomerId, ttl: Duration): SessionSeat.Held? = jdbc.sql(
+    /** The UPDATE of ADR-0003, at the time given by the service; RETURNING gives back the new token and expiry. */
+    override fun tryHold(id: SessionSeatId, customer: CustomerId, now: Instant, expiresAt: Instant): SessionSeat.Held? = jdbc.sql(
         """
         UPDATE session_seat
         SET state = 'HELD',
             customer_id = :customer,
-            expires_at = now() + :ttlSeconds * interval '1 second',
+            expires_at = :expiresAt,
             hold_token = gen_random_uuid()
         WHERE $SEAT_KEY
-          AND (state = 'FREE' OR (state = 'HELD' AND expires_at < now()))
+          AND (state = 'FREE' OR (state = 'HELD' AND expires_at <= :now))
         RETURNING customer_id, hold_token, expires_at
         """
     )
         .seatParams(id)
         .param("customer", customer.value)
-        .param("ttlSeconds", ttl.toSeconds())
+        .param("now", now.atOffset(ZoneOffset.UTC))
+        .param("expiresAt", expiresAt.atOffset(ZoneOffset.UTC))
         .query { rs, _ -> SessionSeat.Held(id, rs.toHold()) }
         .optional().orElse(null)
 
-    /** ADR-0006: frees the seat only if it is held by this customer with this token. */
-    override fun release(id: SessionSeatId, customer: CustomerId, token: UUID): Boolean = jdbc.sql(
+    /** Frees the seat only if this customer holds it with this token (ADR-0006). */
+    override fun release(id: SessionSeatId, customer: CustomerId, token: HoldToken): Boolean = jdbc.sql(
         """
         UPDATE session_seat
         SET state = 'FREE', customer_id = NULL, expires_at = NULL, hold_token = NULL
@@ -100,7 +100,7 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
         """
     )
         .seatParams(id)
-        .param("token", token)
+        .param("token", token.value)
         .param("customer", customer.value)
         .update() == 1
 
@@ -122,13 +122,13 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
 
 /** Binds the parameters of SEAT_KEY. */
 private fun JdbcClient.StatementSpec.seatParams(id: SessionSeatId): JdbcClient.StatementSpec =
-    param("eventId", id.session.eventId)
-        .param("sessionId", id.session.sessionId)
+    param("eventId", id.session.eventId.value)
+        .param("sessionId", id.session.sessionId.value)
         .param("sectorId", id.seat.sectorId)
         .param("row", id.seat.row)
         .param("number", id.seat.number)
 
-/** The CHECK of V1 allows only these three states, and guarantees the hold columns when HELD. */
+/** The CHECK of the table allows only these three states, and guarantees the hold columns when HELD. */
 private fun ResultSet.toSessionSeat(id: SessionSeatId): SessionSeat = when (val state = getString("state")) {
     "FREE" -> SessionSeat.Free(id)
     "SOLD" -> SessionSeat.Sold(id)
@@ -138,11 +138,11 @@ private fun ResultSet.toSessionSeat(id: SessionSeatId): SessionSeat = when (val 
 
 private fun ResultSet.toHold(): Hold = Hold(
     customer = CustomerId(getObject("customer_id", UUID::class.java)),
-    token = getObject("hold_token", UUID::class.java),
+    token = HoldToken(getObject("hold_token", UUID::class.java)),
     expiresAt = getObject("expires_at", OffsetDateTime::class.java).toInstant(),
 )
 
 private fun ResultSet.toSessionSeatId(): SessionSeatId = SessionSeatId(
-    SessionRef(getLong("event_id"), getLong("session_id")),
+    SessionRef(EventId(getLong("event_id")), SessionId(getLong("session_id"))),
     SeatRef(getLong("sector_id"), getString("row"), getInt("number")),
 )

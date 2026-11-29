@@ -14,43 +14,46 @@ import org.hibernate.type.SqlTypes
 import java.time.Instant
 import java.util.UUID
 
-/** The columns of event that the orders need. */
+/** The columns of event that the orders need. A read-only copy: never written here. */
 @Entity
 @Immutable
 @Table(name = "event")
 class EventEntity(
     @Id
-    var id: Long,
+    val id: Long,
     @Column(name = "venue_id")
-    var venueId: Long,
+    val venueId: Long,
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(length = 3)
-    var currency: String,
+    val currency: String,
 ) {
     override fun equals(other: Any?) = other is EventEntity && id == other.id
     override fun hashCode() = id.hashCode()
 }
 
-/** A row of orders; the columns of the other states stay null while the order is PENDING. */
+/**
+ * A row of orders. val: set when the order is created, never changed.
+ * var: changes with the status; null while the order is PENDING.
+ */
 @Entity
 @Table(name = "orders")
 class OrderEntity(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    var id: Long? = null, // null until the INSERT
+    var id: Long? = null,                       // null until the INSERT
     @Column(name = "event_id")
-    var eventId: Long,
+    val eventId: Long,
     @Column(name = "session_id")
-    var sessionId: Long,
+    val sessionId: Long,
     @Column(name = "customer_id")
-    var customerId: UUID,
+    val customerId: UUID,
     @Column(name = "customer_email")
-    var customerEmail: String,
+    val customerEmail: String,
     @JdbcTypeCode(SqlTypes.CHAR)
     @Column(length = 3)
-    var currency: String,
+    val currency: String,
     @Column(name = "ordered_at")
-    var orderedAt: Instant,
+    val orderedAt: Instant,
     var status: String,
     @Column(name = "payer_action_url")
     var payerActionUrl: String? = null,
@@ -65,67 +68,64 @@ class OrderEntity(
     @Column(name = "cancellation_reason")
     var cancellationReason: String? = null,
 ) {
-    // Identity is the primary key; the hash cannot use the id, which changes from null at the INSERT
+    // Equal only when both have the same id; the hash cannot use the id, which is null before the INSERT
     override fun equals(other: Any?) = other is OrderEntity && id != null && id == other.id
     override fun hashCode() = OrderEntity::class.hashCode()
 }
 
-/** Primary key of order_item: the order and the seat of the session, venue included. */
+/** Primary key of order_item: the order and the seat of the session. */
 @Embeddable
 data class OrderItemId(
     @Column(name = "order_id")
-    var orderId: Long,
+    val orderId: Long,
     @Column(name = "event_id")
-    var eventId: Long,
+    val eventId: Long,
     @Column(name = "session_id")
-    var sessionId: Long,
+    val sessionId: Long,
     @Column(name = "venue_id")
-    var venueId: Long,
+    val venueId: Long,
     @Column(name = "sector_id")
-    var sectorId: Long,
-    var row: String,
-    var number: Int,
+    val sectorId: Long,
+    val row: String,
+    val number: Int,
 )
 
-/** A row of order_item: one seat of an order, with its holder and its price in cents. */
+/** A row of order_item: one seat of an order, its holder and its price in cents. Never changed. */
 @Entity
 @Table(name = "order_item")
 class OrderItemEntity(
     @EmbeddedId
-    var id: OrderItemId,
+    val id: OrderItemId,
     @Column(name = "holder_first_name")
-    var holderFirstName: String,
+    val holderFirstName: String,
     @Column(name = "holder_last_name")
-    var holderLastName: String,
-    var price: Long,
+    val holderLastName: String,
+    val price: Long,
 ) {
     override fun equals(other: Any?) = other is OrderItemEntity && id == other.id
     override fun hashCode() = id.hashCode()
 }
 
-/** Primary key of idempotency_key: the pair of customer and key (ADR-0005). */
+/** Primary key of idempotency_key: the customer and the key (ADR-0005). */
 @Embeddable
 data class IdempotencyKeyId(
     @Column(name = "customer_id")
-    var customerId: UUID,
-    var key: UUID,
+    val customerId: UUID,
+    val key: UUID,
 )
 
-/**
- * A row of idempotency_key: the Idempotency-Key a customer sent with createOrder,
- * the order it created, and the hash of that request, to tell a retry from a reuse (ADR-0005).
- */
+/** A row of idempotency_key: the key, the order it created and the hash of the request (ADR-0005). Never changed. */
 @Entity
 @Table(name = "idempotency_key")
 class IdempotencyKeyEntity(
     @EmbeddedId
-    var id: IdempotencyKeyId,
+    val id: IdempotencyKeyId,
     @Column(name = "order_id")
-    var orderId: Long,
+    val orderId: Long,
     @Column(name = "request_hash")
-    var requestHash: String,
+    val requestHash: String,
     @Column(name = "expires_at")
-    var expiresAt: Instant,
+    val expiresAt: Instant,
 ) {
     override fun equals(other: Any?) = other is IdempotencyKeyEntity && id == other.id
     override fun hashCode() = id.hashCode()
