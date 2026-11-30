@@ -9,8 +9,16 @@ const FILES: &[(&str, &str, &str)] = &[
     ("venues", "handler", include_str!("venues/handler.rs")),
     ("venues", "store", include_str!("venues/store.rs")),
     // Milestone 3 connectivity test
-    ("connectivity", "service", include_str!("connectivity/service.rs"),),
-    ("connectivity", "handler", include_str!("connectivity/handler.rs"),),
+    (
+        "connectivity",
+        "service",
+        include_str!("connectivity/service.rs"),
+    ),
+    (
+        "connectivity",
+        "handler",
+        include_str!("connectivity/handler.rs"),
+    ),
 ];
 
 fn forbidden(layer: &str) -> &'static [&'static str] {
