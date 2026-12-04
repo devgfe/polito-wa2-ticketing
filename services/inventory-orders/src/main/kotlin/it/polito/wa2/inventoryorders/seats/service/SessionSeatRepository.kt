@@ -14,17 +14,21 @@ interface SessionSeatRepository {
     /** Whether the sales of the session are open at now; null if the session does not exist. */
     fun isOnSale(session: SessionRef, now: Instant): Boolean?
 
-    /** The seat in its current state; null if the session has no such seat. */
+    /** The seat in its current state, with the customer of its order if ORDERED; null if the session has no such seat. */
     fun find(id: SessionSeatId): SessionSeat?
-        
+
     /**
      * Makes the other requests of this customer wait until the end of the transaction,
-     * so that two of them never count the holds of the customer at the same time (ADR-0003).
+     * so that two of them never count the seats of the customer at the same time (ADR-0003).
      */
     fun lockCustomer(customer: CustomerId)
 
-    /** How many seats of the session the customer holds at now, not counting the seat except. */
-    fun countActiveHolds(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int
+    /**
+     * Counts the seats that the customer has in the session at now: seats held and not expired,
+     * and seats in a PENDING order. Both count toward the limit per session (ADR-0003).
+     * The seat [except] is left out, so the customer can repeat a request on the same seat.
+     */
+    fun countHeldOrOrdered(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int
 
     /**
      * Holds the seat until expiresAt, if at now it is free or its hold has expired, in one UPDATE (ADR-0003).

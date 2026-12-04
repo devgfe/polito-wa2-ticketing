@@ -36,7 +36,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
             is NotFound -> Triple(404, "not_found", "Not found")
             is SeatTaken -> Triple(409, "seat_taken", "Seat taken")
             is SeatNotHeld -> Triple(409, "seat_not_held", "Seat not held")
-            is SeatAlreadyOrdered -> Triple(409, "seat_already_ordered", "Seat already ordered")
+            is SeatInOrder -> Triple(409, "seat_in_order", "Seat in order")
             is HoldLimitReached -> Triple(409, "hold_limit_reached", "Hold limit reached")
             is SalesClosed -> Triple(409, "sales_closed", "Sales closed")
             is HoldChanged -> Triple(412, "hold_changed", "Hold changed")

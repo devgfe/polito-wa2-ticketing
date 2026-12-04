@@ -50,11 +50,6 @@ class OrderRepositoryAdapter(
         return KeyedOrder(RequestHash(saved.requestHash), order.toOrder(items.findByOrderIds(listOf(saved.orderId))))
     }
 
-    override fun isInOpenOrder(session: SessionRef, seat: SeatRef): Boolean =
-        items.countInOpenOrders(
-            session.eventId.value, session.sessionId.value, seat.sectorId, seat.row, seat.number,
-        ) > 0
-
     override fun create(draft: OrderDraft, key: IdempotencyKey, requestHash: RequestHash, keyExpiresAt: Instant): Order {
         val event = em.find(EventEntity::class.java, draft.session.eventId.value)
             ?: error("event ${draft.session.eventId} not found")

@@ -40,8 +40,8 @@ class HoldChanged(seat: SeatRef) : AppException("seat $seat is held with another
 /** An order names a seat that the customer does not hold (ADR-0006). → 409 seat_not_held */
 class SeatNotHeld(seat: SeatRef) : AppException("seat $seat is not held by the customer")
 
-/** An order names a seat already in a PENDING or PAID order. → 409 seat_already_ordered */
-class SeatAlreadyOrdered(seat: SeatRef) : AppException("seat $seat is already in another order")
+/** The seat is in a PENDING order: it cannot be held, released or ordered until the payment ends (ADR-0003). → 409 seat_in_order */
+class SeatInOrder(seat: SeatRef) : AppException("seat $seat is in a pending order")
 
 // ---- A dependency failed (server-owned) ----
 

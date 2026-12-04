@@ -56,7 +56,7 @@ CREATE TABLE session_seat (
     row           TEXT NOT NULL,
     number        INTEGER NOT NULL,
     price_tier_id BIGINT NOT NULL,
-    state         TEXT NOT NULL CHECK (state IN ('FREE', 'HELD', 'SOLD')),
+    state         TEXT NOT NULL CHECK (state IN ('FREE', 'HELD', 'ORDERED', 'SOLD')),
     customer_id   UUID,
     expires_at    TIMESTAMPTZ,
     hold_token    UUID,
@@ -65,9 +65,8 @@ CREATE TABLE session_seat (
     FOREIGN KEY (event_id, session_id) REFERENCES session (event_id, id),
     FOREIGN KEY (venue_id, sector_id, row, number) REFERENCES seat (venue_id, sector_id, row, number),
     FOREIGN KEY (event_id, session_id, price_tier_id) REFERENCES price_tier (event_id, session_id, id),
-    CHECK ((state = 'FREE' AND customer_id IS NULL AND expires_at IS NULL AND hold_token IS NULL)
-        OR (state = 'HELD' AND customer_id IS NOT NULL AND expires_at IS NOT NULL AND hold_token IS NOT NULL)
-        OR (state = 'SOLD' AND expires_at IS NULL AND hold_token IS NULL))
+    CHECK ((state = 'HELD' AND customer_id IS NOT NULL AND expires_at IS NOT NULL AND hold_token IS NOT NULL)
+        OR (state <> 'HELD' AND customer_id IS NULL AND expires_at IS NULL AND hold_token IS NULL))
 );
 
 -- Speeds up GET /holds and the hold limit of POST .../hold: the active holds of a customer. Performance only.
@@ -87,7 +86,7 @@ CREATE TABLE orders (
     payer_action_url    TEXT,
     paid_at             TIMESTAMPTZ,
     failed_at           TIMESTAMPTZ,
-    failure_reason      TEXT CHECK (failure_reason IN ('HOLD_EXPIRED', 'PAYMENT_DECLINED', 'PAYMENT_EXPIRED')),
+    failure_reason      TEXT CHECK (failure_reason IN ('PAYMENT_DECLINED', 'PAYMENT_EXPIRED')),
     cancelled_at        TIMESTAMPTZ,
     cancellation_reason TEXT,
     CHECK ((status IN ('PAID', 'CANCELLED')) = (paid_at IS NOT NULL)),
@@ -120,7 +119,7 @@ CREATE TABLE order_item (
         REFERENCES session_seat (event_id, session_id, venue_id, sector_id, row, number)
 );
 
--- Speeds up POST /orders: the orders that already contain a seat, to refuse it if one is pending or paid. Performance only.
+-- Speeds up finding the PENDING order of a seat: reading an ORDERED seat, refusing it with seat_in_order. Performance only.
 CREATE INDEX order_item_by_seat ON order_item (event_id, session_id, sector_id, row, number);
 
 CREATE TABLE idempotency_key (

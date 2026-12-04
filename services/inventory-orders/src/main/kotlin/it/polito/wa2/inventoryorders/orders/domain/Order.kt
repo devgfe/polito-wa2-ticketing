@@ -52,7 +52,7 @@ data class Holder(val firstName: String, val lastName: String) {
 data class OrderItem(val seat: SeatRef, val holder: Holder, val price: Cents)
 
 /** Why an order was never paid. */
-enum class FailureReason { HOLD_EXPIRED, PAYMENT_DECLINED, PAYMENT_EXPIRED }
+enum class FailureReason { PAYMENT_DECLINED, PAYMENT_EXPIRED }
 
 /** The state of an order, with the data of that state. */
 sealed interface OrderState {

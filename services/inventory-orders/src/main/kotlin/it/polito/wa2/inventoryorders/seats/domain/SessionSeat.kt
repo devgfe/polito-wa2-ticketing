@@ -22,15 +22,18 @@ data class Hold(
     fun isActiveAt(now: Instant): Boolean = expiresAt.isAfter(now)
 }
 
-/** A seat in a session, in one of its three states (ADR-0003). */
+/** A seat in a session, in one of its four states (ADR-0003). */
 sealed interface SessionSeat {
     val id: SessionSeatId
 
     data class Free(override val id: SessionSeatId) : SessionSeat
 
-    data class Sold(override val id: SessionSeatId) : SessionSeat
-
     data class Held(override val id: SessionSeatId, val hold: Hold) : SessionSeat
+
+    /** In a PENDING order: it does not expire and cannot be released until the payment ends (ADR-0003). */
+    data class Ordered(override val id: SessionSeatId, val customer: CustomerId) : SessionSeat
+
+    data class Sold(override val id: SessionSeatId) : SessionSeat
 
     /** Held by anyone, and not expired. */
     fun isHeldAt(now: Instant): Boolean =
@@ -39,4 +42,8 @@ sealed interface SessionSeat {
     /** This seat, if this customer holds it now; null otherwise. */
     fun heldBy(customer: CustomerId, now: Instant): Held? =
         if (this is Held && hold.customer == customer && hold.isActiveAt(now)) this else null
+
+    /** In a PENDING order of this customer. */
+    fun isOrderedBy(customer: CustomerId): Boolean =
+        this is Ordered && this.customer == customer
 }

@@ -7,6 +7,7 @@ import it.polito.wa2.inventoryorders.errors.HoldChanged
 import it.polito.wa2.inventoryorders.errors.HoldLimitReached
 import it.polito.wa2.inventoryorders.errors.NotFound
 import it.polito.wa2.inventoryorders.errors.SalesClosed
+import it.polito.wa2.inventoryorders.errors.SeatInOrder
 import it.polito.wa2.inventoryorders.errors.SeatTaken
 import it.polito.wa2.inventoryorders.seats.domain.HoldToken
 import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
@@ -43,11 +44,12 @@ class HoldService(
         val onSale = seats.isOnSale(id.session, now) ?: throw NotFound("${id.session}")
         if (!onSale) throw SalesClosed(id.session)
 
-        // 2. Limit per customer: the lock makes parallel requests of this customer count one after the other;
+        // 2. Limit per customer: held seats and seats in a PENDING order both count (ADR-0003).
+        //    The lock makes parallel requests of this customer count one after the other;
+        //    the requested seat is not counted, so repeating the POST is not refused
         seats.lockCustomer(customer)
         val limit = props.maxHoldsPerSession
-        // the requested seat is not counted, so repeating the POST is not refused
-        if (seats.countActiveHolds(customer, id.session, id.seat, now) >= limit) {
+        if (seats.countHeldOrOrdered(customer, id.session, id.seat, now) >= limit) {
             throw HoldLimitReached(limit)
         }
 
@@ -57,9 +59,11 @@ class HoldService(
         // 4. No row changed: read the seat to know why (ADR-0003)
         val current = seats.find(id) ?: throw NotFound("seat ${id.seat} of ${id.session}")
         current.heldBy(customer, now)?.let { return PlaceHoldResult.AlreadyHeld(it) }
+        if (current.isOrderedBy(customer)) throw SeatInOrder(id.seat)
         throw SeatTaken(id.seat)
     }
 
+    /** An ORDERED seat is no longer a hold: 404, the customer finds it in the order. */
     @Transactional(readOnly = true)
     fun getHold(id: SessionSeatId, customer: CustomerId): SessionSeat.Held =
         seats.find(id)?.heldBy(customer, now())
@@ -70,8 +74,9 @@ class HoldService(
         if (seats.release(id, customer, token)) return    // released now: 204
 
         val current = seats.find(id) ?: throw NotFound("seat ${id.seat} of ${id.session}")
-        if (current.isHeldAt(now())) throw HoldChanged(id.seat)    // held with another token: 412
-        // Free, sold or expired: no longer held, 204 (ADR-0006)
+        if (current.isOrderedBy(customer)) throw SeatInOrder(id.seat)    // in a PENDING order of the caller: 409
+        if (current.isHeldAt(now())) throw HoldChanged(id.seat)          // held with another token: 412
+        // Free, sold, expired or in the order of another customer: no longer held, 204 (ADR-0006)
     }
 
     @Transactional(readOnly = true)

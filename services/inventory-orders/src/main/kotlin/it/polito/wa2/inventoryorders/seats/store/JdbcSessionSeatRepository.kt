@@ -44,17 +44,24 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
         .query { rs, _ -> rs.getBoolean("on_sale") }
         .optional().orElse(null)
 
+    /** An ORDERED seat has no customer of its own: it is the customer of its PENDING order (ADR-0003). */
     override fun find(id: SessionSeatId): SessionSeat? = jdbc.sql(
         """
-        SELECT state, customer_id, hold_token, expires_at
-        FROM session_seat
+        SELECT ss.state, ss.customer_id, ss.hold_token, ss.expires_at,
+               (SELECT o.customer_id
+                FROM order_item oi
+                JOIN orders o ON o.id = oi.order_id
+                WHERE oi.event_id = ss.event_id AND oi.session_id = ss.session_id AND oi.venue_id = ss.venue_id
+                  AND oi.sector_id = ss.sector_id AND oi.row = ss.row AND oi.number = ss.number
+                  AND o.status = 'PENDING') AS order_customer_id
+        FROM session_seat ss
         WHERE $SEAT_KEY
         """
     )
         .seatParams(id)
         .query { rs, _ -> rs.toSessionSeat(id) }
         .optional().orElse(null)
-    
+
     /** An advisory lock on the customer: PostgreSQL releases it by itself at commit or rollback. */
     override fun lockCustomer(customer: CustomerId) {
         jdbc.sql("SELECT pg_advisory_xact_lock(hashtext(:customer))")
@@ -63,14 +70,22 @@ class JdbcSessionSeatRepository(private val jdbc: JdbcClient) : SessionSeatRepos
             .list()
     }
 
-    override fun countActiveHolds(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int =
+    /** Held seats on session_seat, plus the seats of the PENDING orders, which are ORDERED (ADR-0003). */
+    override fun countHeldOrOrdered(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int =
         jdbc.sql(
             """
-            SELECT count(*)
-            FROM session_seat
-            WHERE event_id = :eventId AND session_id = :sessionId
-              AND state = 'HELD' AND customer_id = :customer AND expires_at > :now
-              AND NOT (sector_id = :sectorId AND row = :row AND number = :number)
+            SELECT
+                (SELECT count(*)
+                 FROM session_seat
+                 WHERE event_id = :eventId AND session_id = :sessionId
+                   AND state = 'HELD' AND customer_id = :customer AND expires_at > :now
+                   AND NOT (sector_id = :sectorId AND row = :row AND number = :number))
+              + (SELECT count(*)
+                 FROM order_item oi
+                 JOIN orders o ON o.id = oi.order_id
+                 WHERE oi.event_id = :eventId AND oi.session_id = :sessionId
+                   AND o.customer_id = :customer AND o.status = 'PENDING'
+                   AND NOT (oi.sector_id = :sectorId AND oi.row = :row AND oi.number = :number))
             """
         )
             .seatParams(SessionSeatId(session, except))
@@ -136,11 +151,12 @@ private fun JdbcClient.StatementSpec.seatParams(id: SessionSeatId): JdbcClient.S
         .param("row", id.seat.row)
         .param("number", id.seat.number)
 
-/** The CHECK of the table allows only these three states, and guarantees the hold columns when HELD. */
+/** The CHECK of the table allows only these four states, and guarantees the hold columns when HELD. */
 private fun ResultSet.toSessionSeat(id: SessionSeatId): SessionSeat = when (val state = getString("state")) {
     "FREE" -> SessionSeat.Free(id)
-    "SOLD" -> SessionSeat.Sold(id)
     "HELD" -> SessionSeat.Held(id, toHold())
+    "ORDERED" -> SessionSeat.Ordered(id, CustomerId(checkNotNull(getObject("order_customer_id", UUID::class.java)) { "ORDERED seat $id without a PENDING order" }))
+    "SOLD" -> SessionSeat.Sold(id)
     else -> error("unknown state of session_seat: $state")
 }
 
