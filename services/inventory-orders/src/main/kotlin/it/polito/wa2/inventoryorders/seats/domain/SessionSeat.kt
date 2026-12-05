@@ -12,38 +12,30 @@ data class HoldToken(val value: UUID) {
     companion object
 }
 
-/** A hold: who holds the seat, with which token, until when. */
-data class Hold(
-    val customer: CustomerId,
-    val token: HoldToken,
-    val expiresAt: Instant,
-) {
-    /** An expired hold counts as free, even before anyone releases it (ADR-0003). */
-    fun isActiveAt(now: Instant): Boolean = expiresAt.isAfter(now)
+/** The state of a session seat, with the data of that state (ADR-0003). */
+sealed interface SeatState {
+    data object Free : SeatState
+
+    /** Held by a customer until expiresAt, with a token that changes at every new hold (ADR-0006). */
+    data class Held(val customer: CustomerId, val token: HoldToken, val expiresAt: Instant) : SeatState {
+        /** An expired hold counts as free, even before anyone releases it (ADR-0003). */
+        fun isActiveAt(now: Instant): Boolean = expiresAt.isAfter(now)
+    }
+
+    /** In a PENDING order: it neither expires nor can be released until the payment ends (ADR-0003). */
+    data object Ordered : SeatState
+
+    data object Sold : SeatState
 }
 
-/** A seat in a session, in one of its four states (ADR-0003). */
-sealed interface SessionSeat {
-    val id: SessionSeatId
+/** A seat in a session, in its current state (ADR-0003). */
+data class SessionSeat(val id: SessionSeatId, val state: SeatState) {
 
-    data class Free(override val id: SessionSeatId) : SessionSeat
+    /** Held by this customer, and not expired. */
+    fun isHeldBy(customer: CustomerId, now: Instant): Boolean =
+        state is SeatState.Held && state.customer == customer && state.isActiveAt(now)
 
-    data class Held(override val id: SessionSeatId, val hold: Hold) : SessionSeat
-
-    /** In a PENDING order: it does not expire and cannot be released until the payment ends (ADR-0003). */
-    data class Ordered(override val id: SessionSeatId, val customer: CustomerId) : SessionSeat
-
-    data class Sold(override val id: SessionSeatId) : SessionSeat
-
-    /** Held by anyone, and not expired. */
-    fun isHeldAt(now: Instant): Boolean =
-        this is Held && hold.isActiveAt(now)
-
-    /** This seat, if this customer holds it now; null otherwise. */
-    fun heldBy(customer: CustomerId, now: Instant): Held? =
-        if (this is Held && hold.customer == customer && hold.isActiveAt(now)) this else null
-
-    /** In a PENDING order of this customer. */
-    fun isOrderedBy(customer: CustomerId): Boolean =
-        this is Ordered && this.customer == customer
+    /** Held by this customer, not expired, but with another token. */
+    fun isHeldWithOtherToken(customer: CustomerId, token: HoldToken, now: Instant): Boolean =
+        state is SeatState.Held && state.token != token && isHeldBy(customer, now)
 }

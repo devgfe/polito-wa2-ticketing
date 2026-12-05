@@ -56,7 +56,7 @@ CREATE TABLE session_seat (
     row           TEXT NOT NULL,
     number        INTEGER NOT NULL,
     price_tier_id BIGINT NOT NULL,
-    state         TEXT NOT NULL CHECK (state IN ('FREE', 'HELD', 'ORDERED', 'SOLD')),
+    status        TEXT NOT NULL CHECK (status IN ('FREE', 'HELD', 'ORDERED', 'SOLD')),
     customer_id   UUID,
     expires_at    TIMESTAMPTZ,
     hold_token    UUID,
@@ -65,14 +65,16 @@ CREATE TABLE session_seat (
     FOREIGN KEY (event_id, session_id) REFERENCES session (event_id, id),
     FOREIGN KEY (venue_id, sector_id, row, number) REFERENCES seat (venue_id, sector_id, row, number),
     FOREIGN KEY (event_id, session_id, price_tier_id) REFERENCES price_tier (event_id, session_id, id),
-    CHECK ((state = 'HELD' AND customer_id IS NOT NULL AND expires_at IS NOT NULL AND hold_token IS NOT NULL)
-        OR (state <> 'HELD' AND customer_id IS NULL AND expires_at IS NULL AND hold_token IS NULL))
+    -- The hold columns are set only while HELD. ORDERED: in a PENDING order until the payment ends;
+    -- the customer of an ORDERED or SOLD seat is the one of its order (ADR-0003).
+    CHECK ((status = 'HELD' AND customer_id IS NOT NULL AND expires_at IS NOT NULL AND hold_token IS NOT NULL)
+        OR (status <> 'HELD' AND customer_id IS NULL AND expires_at IS NULL AND hold_token IS NULL))
 );
 
 -- Speeds up GET /holds and the hold limit of POST .../hold: the active holds of a customer. Performance only.
 CREATE INDEX session_seat_held_by_customer
     ON session_seat (customer_id, expires_at)
-    WHERE state = 'HELD';
+    WHERE status = 'HELD';
 
 CREATE TABLE orders (
     id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -118,9 +120,6 @@ CREATE TABLE order_item (
     FOREIGN KEY (event_id, session_id, venue_id, sector_id, row, number)
         REFERENCES session_seat (event_id, session_id, venue_id, sector_id, row, number)
 );
-
--- Speeds up finding the PENDING order of a seat: reading an ORDERED seat, refusing it with seat_in_order. Performance only.
-CREATE INDEX order_item_by_seat ON order_item (event_id, session_id, sector_id, row, number);
 
 CREATE TABLE idempotency_key (
     customer_id  UUID NOT NULL,

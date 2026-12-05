@@ -3,7 +3,6 @@ package it.polito.wa2.inventoryorders.orders.handler
 import it.polito.wa2.inventoryorders.common.CUSTOMER_HEADER
 import it.polito.wa2.inventoryorders.common.CustomerId
 import it.polito.wa2.inventoryorders.common.DEFAULT_CUSTOMER_ID
-import it.polito.wa2.inventoryorders.common.field
 import it.polito.wa2.inventoryorders.common.fromDto
 import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.NewOrder
@@ -36,7 +35,7 @@ class OrderController(private val orders: OrderService) {
     ): ResponseEntity<OrderResponse> {
         val order = orders.createOrder(
             customerId(customer),
-            field("Idempotency-Key") { IdempotencyKey.fromDto(key) },
+            IdempotencyKey.fromDto(key, "Idempotency-Key"),
             NewOrder.fromDto(input),
         )
         return ResponseEntity.created(orderUri(order.id))
@@ -51,8 +50,8 @@ class OrderController(private val orders: OrderService) {
         @RequestParam(required = false) limit: Int?,
         @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
     ): ResponseEntity<OrderPageResponse> {
-        val pageLimit = field("limit") { PageLimit.fromDto(limit) }
-        val after = cursor?.let { field("cursor") { OrderCursor.fromDto(it) } }
+        val pageLimit = PageLimit.fromDto(limit, "limit")
+        val after = cursor?.let { OrderCursor.fromDto(it, "cursor") }
         val page = orders.listOrders(customerId(customer), after, pageLimit)
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
@@ -60,7 +59,7 @@ class OrderController(private val orders: OrderService) {
     }
 
     /** The customer of the header, as a domain type. */
-    private fun customerId(customer: String) = field(CUSTOMER_HEADER) { CustomerId.fromDto(customer) }
+    private fun customerId(customer: String) = CustomerId.fromDto(customer, CUSTOMER_HEADER)
 
     /** Location of an order. */
     private fun orderUri(id: OrderId): URI =

@@ -29,9 +29,13 @@ import java.util.UUID
 
 data class HolderDto(val firstName: String, val lastName: String)
 
-fun Holder.Companion.fromDto(dto: HolderDto) = Holder(dto.firstName, dto.lastName)
+fun Holder.Companion.fromDto(dto: HolderDto, name: String) = field(name) { Holder(dto.firstName, dto.lastName) }
 
 fun Holder.toDto() = HolderDto(firstName, lastName)
+
+// ---- Email: a string in the body ----
+
+fun Email.Companion.fromDto(text: String, name: String) = field(name) { Email(text) }
 
 // ---- NewOrder: schema OrderInput, only in the requests ----
 
@@ -41,12 +45,12 @@ data class OrderInput(val session: SessionRefDto, val customerEmail: String, val
 
 /** The body of createOrder. It is the root of the body, so it names each field by its path, such as items[0].seat. */
 fun NewOrder.Companion.fromDto(dto: OrderInput): NewOrder {
-    val session = field("session") { SessionRef.fromDto(dto.session) }
-    val email = field("customerEmail") { Email(dto.customerEmail) }
+    val session = SessionRef.fromDto(dto.session, "session")
+    val email = Email.fromDto(dto.customerEmail, "customerEmail")
     val items = dto.items.mapIndexed { i, item ->
         NewOrderItem(
-            seat = field("items[$i].seat") { SeatRef.fromDto(item.seat) },
-            holder = field("items[$i].holder") { Holder.fromDto(item.holder) },
+            seat = SeatRef.fromDto(item.seat, "items[$i].seat"),
+            holder = Holder.fromDto(item.holder, "items[$i].holder"),
         )
     }
     return field("items") { NewOrder(session, email, items) }     // 1 to 4 seats, all different
@@ -54,18 +58,18 @@ fun NewOrder.Companion.fromDto(dto: OrderInput): NewOrder {
 
 // ---- IdempotencyKey: a UUID in the Idempotency-Key header ----
 
-fun IdempotencyKey.Companion.fromDto(text: String) = IdempotencyKey(UUID.fromString(text))
+fun IdempotencyKey.Companion.fromDto(text: String, name: String) = field(name) { IdempotencyKey(UUID.fromString(text)) }
 
 // ---- PageLimit: the limit query parameter and the limit of a page ----
 
 /** Absent: the default. Above the maximum: lowered to it. Below 1: refused by PageLimit. */
-fun PageLimit.Companion.fromDto(limit: Int?) = PageLimit(minOf(limit ?: DEFAULT, MAX))
+fun PageLimit.Companion.fromDto(limit: Int?, name: String) = field(name) { PageLimit(minOf(limit ?: DEFAULT, MAX)) }
 
 fun PageLimit.toDto() = value
 
 // ---- OrderCursor: an opaque string, base64url of "orderedAt|id" ----
 
-fun OrderCursor.Companion.fromDto(text: String): OrderCursor =
+fun OrderCursor.Companion.fromDto(text: String, name: String): OrderCursor = field(name) {
     try {
         val parts = String(Base64.getUrlDecoder().decode(text), Charsets.UTF_8).split('|')
         require(parts.size == 2)
@@ -73,6 +77,7 @@ fun OrderCursor.Companion.fromDto(text: String): OrderCursor =
     } catch (ex: RuntimeException) {           // not base64, wrong shape, not an instant, not an id
         throw IllegalArgumentException("not a cursor of this API")
     }
+}
 
 fun OrderCursor.toDto(): String =
     Base64.getUrlEncoder().withoutPadding().encodeToString("$orderedAt|${id.value}".toByteArray(Charsets.UTF_8))

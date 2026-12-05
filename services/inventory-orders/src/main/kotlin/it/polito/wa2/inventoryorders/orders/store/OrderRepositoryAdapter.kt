@@ -35,7 +35,7 @@ class OrderRepositoryAdapter(
     private val keys: IdempotencyKeyJpaRepository,
     private val em: EntityManager,
 ) : OrderRepository {
-    
+
     /** The same advisory lock as the holds: PostgreSQL releases it by itself at commit or rollback. */
     override fun lockCustomer(customer: CustomerId) {
         em.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(hashtext(:customer))")

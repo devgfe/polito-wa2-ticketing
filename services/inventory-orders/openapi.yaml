@@ -71,7 +71,7 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
+        "409": { $ref: "#/components/responses/Conflict", description: "The seat is held by another customer, in an order or sold (code seat_taken), the caller reached the seat limit of the session (code hold_limit_reached), or sales are not open (code sales_closed)." }
         "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the path breaks the rules of its type (code validation_failed)." }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -83,7 +83,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
+        "404": { $ref: "#/components/responses/NotFound", description: "The caller does not hold the seat; a seat in an order is no longer held." }
         "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the path breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
     delete:
@@ -92,7 +92,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/HoldIfMatch"
       responses:
-        "204": { $ref: "#/components/responses/NoContent" }
+        "204": { $ref: "#/components/responses/NoContent", description: "Released now, or no longer held by the caller." }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
@@ -124,7 +124,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "409": { $ref: "#/components/responses/Conflict", description: "A seat is not held by the caller (code seat_not_held), or a seat is already in another pending or paid order (code seat_already_ordered)." }
+        "409": { $ref: "#/components/responses/Conflict", description: "A seat is not held by the caller (code seat_not_held)." }
         "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the body or the Idempotency-Key header breaks the rules of its type (code validation_failed), or the Idempotency-Key was used for a different request (code idempotency_key_reused)." }
         "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/Unavailable" }
@@ -315,7 +315,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Hold" }
     HoldList:
-      description: Active holds.
+      description: Active holds; seats in an order are not listed.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
       content:
@@ -385,7 +385,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     PreconditionFailed:
-      description: The seat is held with another token.
+      description: The caller holds the seat with a newer token.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -422,7 +422,7 @@ components:
     OrderId: { description: Order identifier., type: string, examples: ["70412"] }
     Row: { description: Seat row., type: string, minLength: 1, maxLength: 10, examples: [E] }
     SeatNumber: { description: Seat number in the row., type: integer, minimum: 1, examples: [14] }
-    SeatStatus: { description: Seat state., type: string, enum: [FREE, HELD, SOLD], examples: [FREE] }
+    SeatStatus: { description: Seat state; a seat in an order is shown as HELD., type: string, enum: [FREE, HELD, SOLD], examples: [FREE] }
     SeatCount: { description: Number of seats., type: integer, minimum: 0, examples: [2] }
     SeatMapETag: { description: Seat map version., type: string, examples: ['"42"'] }
     HoldToken: { description: Token of a hold., type: string, format: uuid, examples: [7c9e6679-7425-40de-944b-e07fc1f90ae7] }
@@ -432,7 +432,7 @@ components:
     Email: { description: E-mail address, type: string, maxLength: 254, pattern: '^.+@.+\..+$', examples: [anna.rossi@example.com] }
     Reason: { description: Reason given by the customer., type: string, minLength: 1, maxLength: 500, examples: [Cannot attend] }
     OrderStatus: { description: Order state., type: string, enum: [PENDING, PAID, FAILED, CANCELLED], examples: [PAID] }
-    OrderFailureReason: { description: Why the order failed., type: string, enum: [HOLD_EXPIRED, PAYMENT_DECLINED, PAYMENT_EXPIRED], examples: [PAYMENT_DECLINED] }
+    OrderFailureReason: { description: Why the order failed., type: string, enum: [PAYMENT_DECLINED, PAYMENT_EXPIRED], examples: [PAYMENT_DECLINED] }
     Instant: { description: Instant with offset., type: string, format: date-time, examples: ["2026-11-20T09:02:00Z"] }
     Url: { description: Absolute URL., type: string, format: uri, examples: ["https://www.sandbox.paypal.com/checkoutnow?token=5O190127TN364715T"] }
     Amount: { description: Decimal amount., type: string, pattern: '^\d+\.\d{2}$', examples: ["45.00"] }
@@ -516,8 +516,8 @@ components:
         seats:
           description: Seats on sale.
           type: array
-          items: { $ref: "#/components/schemas/SeatState" }
-    SeatState:
+          items: { $ref: "#/components/schemas/SeatMapEntry" }
+    SeatMapEntry:
       description: Seat on sale.
       type: object
       required: [seat, priceTierId, status]
@@ -695,7 +695,7 @@ components:
         code:
           description: "Stable error code (open enum)."
           type: string
-          enum: [malformed_request, validation_failed, idempotency_key_reused, unauthorized, forbidden, not_found, method_not_allowed, not_acceptable, unsupported_media_type, seat_taken, seat_not_held, seat_already_ordered, hold_changed, hold_limit_reached, sales_closed, order_not_cancellable, rate_limited, payments_unavailable, service_unavailable, internal_error]
+          enum: [malformed_request, validation_failed, idempotency_key_reused, unauthorized, forbidden, not_found, method_not_allowed, not_acceptable, unsupported_media_type, seat_taken, seat_not_held, hold_changed, hold_limit_reached, sales_closed, order_not_cancellable, rate_limited, payments_unavailable, service_unavailable, internal_error]
           examples: [seat_taken]
         errors: { description: "Only when code is validation_failed.", type: array, items: { $ref: "#/components/schemas/FieldError" } }
 

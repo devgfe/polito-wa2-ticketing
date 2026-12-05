@@ -1,9 +1,11 @@
 package it.polito.wa2.inventoryorders.seats.handler
 
+import it.polito.wa2.inventoryorders.common.field
 import it.polito.wa2.inventoryorders.common.SeatRefDto
 import it.polito.wa2.inventoryorders.common.SessionRefDto
 import it.polito.wa2.inventoryorders.common.toDto
 import it.polito.wa2.inventoryorders.seats.domain.HoldToken
+import it.polito.wa2.inventoryorders.seats.domain.SeatState
 import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
 import java.time.Instant
 import java.util.UUID
@@ -11,13 +13,15 @@ import java.util.UUID
 // ---- HoldToken: a UUID in the body; an ETag, between double quotes, in the headers ----
 
 /** If-Match → token. Anything that is not the ETag of a hold is refused. */
-fun HoldToken.Companion.fromETag(eTag: String) = HoldToken(UUID.fromString(eTag.removeSurrounding("\"")))
+fun HoldToken.Companion.fromETag(eTag: String, name: String) = field(name) {
+    HoldToken(UUID.fromString(eTag.removeSurrounding("\"")))
+}
 
 fun HoldToken.toETag() = "\"$value\""
 
 fun HoldToken.toDto(): UUID = value
 
-// ---- SessionSeat.Held: only in the responses ----
+// ---- A held SessionSeat ----
 
 /** A hold in the responses: schema Hold of openapi.yaml. */
 data class HoldResponse(
@@ -30,9 +34,13 @@ data class HoldResponse(
 /** Response of GET /holds: schema HoldList of openapi.yaml. */
 data class HoldListResponse(val items: List<HoldResponse>)
 
-fun SessionSeat.Held.toDto() = HoldResponse(
-    session = id.session.toDto(),
-    seat = id.seat.toDto(),
-    token = hold.token.toDto(),
-    expiresAt = hold.expiresAt,
-)
+/** HoldService returns only held seats: any other state is a bug. */
+fun SessionSeat.toDto(): HoldResponse {
+    val hold = state as? SeatState.Held ?: error("seat $id is not held")
+    return HoldResponse(
+        session = id.session.toDto(),
+        seat = id.seat.toDto(),
+        token = hold.token.toDto(),
+        expiresAt = hold.expiresAt,
+    )
+}

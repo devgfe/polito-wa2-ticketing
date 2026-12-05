@@ -25,23 +25,20 @@ class NotFound(what: String) : AppException("$what not found")
 
 // ---- The current state does not allow it (business rules) ----
 
-/** Another customer holds or bought the seat (ADR-0003). → 409 seat_taken */
-class SeatTaken(seat: SeatRef) : AppException("seat $seat is held or sold")
+/** The seat is held by another customer, in an order or sold (ADR-0003). → 409 seat_taken */
+class SeatTaken(seat: SeatRef) : AppException("seat $seat is not available")
 
-/** The customer already holds the maximum number of seats (ADR-0003). → 409 hold_limit_reached */
-class HoldLimitReached(limit: Int) : AppException("at most $limit seats can be held in a session")
+/** The customer already has the maximum number of seats in the session, held or in an order (ADR-0003). → 409 hold_limit_reached */
+class HoldLimitReached(limit: Int) : AppException("at most $limit seats can be held or ordered in a session")
 
 /** Sales of the session are not open, or already closed. → 409 sales_closed */
 class SalesClosed(session: SessionRef) : AppException("sales of $session are not open")
 
-/** The seat is held with another token: a newer hold (ADR-0006). → 412 hold_changed */
-class HoldChanged(seat: SeatRef) : AppException("seat $seat is held with another token")
+/** The caller holds the seat with another token: the If-Match is stale (ADR-0006). → 412 hold_changed */
+class HoldChanged(seat: SeatRef) : AppException("seat $seat is held by the caller with another token")
 
 /** An order names a seat that the customer does not hold (ADR-0006). → 409 seat_not_held */
 class SeatNotHeld(seat: SeatRef) : AppException("seat $seat is not held by the customer")
-
-/** The seat is in a PENDING order: it cannot be held, released or ordered until the payment ends (ADR-0003). → 409 seat_in_order */
-class SeatInOrder(seat: SeatRef) : AppException("seat $seat is in a pending order")
 
 // ---- A dependency failed (server-owned) ----
 

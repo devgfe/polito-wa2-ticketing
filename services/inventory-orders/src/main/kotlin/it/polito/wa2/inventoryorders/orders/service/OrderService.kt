@@ -3,7 +3,6 @@ package it.polito.wa2.inventoryorders.orders.service
 import it.polito.wa2.inventoryorders.common.CustomerId
 import it.polito.wa2.inventoryorders.config.OrdersProperties
 import it.polito.wa2.inventoryorders.errors.IdempotencyKeyReused
-import it.polito.wa2.inventoryorders.errors.SeatInOrder
 import it.polito.wa2.inventoryorders.errors.SeatNotHeld
 import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.NewOrder
@@ -66,17 +65,14 @@ class OrderService(
 
         // 3. Every seat goes from HELD to ORDERED, in one UPDATE each (ADR-0003):
         //    from now on it neither expires nor can be released, until the payment ends.
-        //    If one seat fails, the rollback brings the others back to HELD
+        //    A seat not held by the customer (free, expired, taken, ordered or sold) gives 409;
+        //    the rollback brings the seats already changed back to HELD
         val now = now()
         val items = input.items
             .sortedBy { it.seat }       // seats are always locked in the same order
             .map { item ->
                 val held = heldSeats.markOrdered(input.session, item.seat, customer, now)
-                if (held == null) {
-                    // Not changed: already in a PENDING order of the customer, or not held by them
-                    if (heldSeats.isOrderedBy(input.session, item.seat, customer)) throw SeatInOrder(item.seat)
-                    throw SeatNotHeld(item.seat)
-                }
+                    ?: throw SeatNotHeld(item.seat)
                 OrderItem(item.seat, item.holder, held.price)
             }
 
