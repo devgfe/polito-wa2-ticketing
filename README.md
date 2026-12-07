@@ -91,8 +91,23 @@ npm run dev
 
 ### Checks
 
+#### Kotlin
+
 ```bash
-./gradlew build                                                  # Kotlin: build and tests
-cargo fmt --check && cargo clippy -- -D warnings && cargo test   # Rust
-npm run lint && npm run build                                    # frontend
+cd services/<service>
+./gradlew build
+```
+
+#### Rust
+
+```bash
+cd services/<service>
+cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+```
+
+#### Frontend
+
+```bash
+cd services/frontend
+npm run lint && npm run build
 ```

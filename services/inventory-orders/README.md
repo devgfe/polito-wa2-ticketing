@@ -32,7 +32,7 @@ Owned by Inventory & orders:
   - (event_id, venue_id) → event (id, venue_id)
   - (venue_id, sector_id, row, number) → seat (venue_id, sector_id, row, number)
   - (event_id, session_id, price_tier_id) → price_tier (event_id, session_id, id)
-- orders(**id**, event_id, session_id, customer_id, customer_email, currency, ordered_at, status, payer_action_url\*, paid_at\*, failed_at\*, failure_reason\*, cancelled_at\*, cancellation_reason\*)
+- orders(**id**, event_id, session_id, customer_id, customer_email, currency, ordered_at, status, payment_url\*, paid_at\*, failed_at\*, failure_reason\*, cancelled_at\*, cancellation_reason\*)
   - (event_id, session_id) → session (event_id, id)
 - order_item(**order_id**, **event_id**, **session_id**, **venue_id**, **sector_id**, **row**, **number**, holder_first_name, holder_last_name, price)
   - (order_id, event_id, session_id) → orders (id, event_id, session_id)

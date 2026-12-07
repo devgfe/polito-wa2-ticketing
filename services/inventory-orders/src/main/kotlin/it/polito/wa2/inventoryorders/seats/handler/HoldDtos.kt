@@ -1,9 +1,9 @@
 package it.polito.wa2.inventoryorders.seats.handler
 
-import it.polito.wa2.inventoryorders.common.field
-import it.polito.wa2.inventoryorders.common.SeatRefDto
-import it.polito.wa2.inventoryorders.common.SessionRefDto
-import it.polito.wa2.inventoryorders.common.toDto
+import it.polito.wa2.inventoryorders.common.handler.SeatRefDto
+import it.polito.wa2.inventoryorders.common.handler.SessionRefDto
+import it.polito.wa2.inventoryorders.common.handler.field
+import it.polito.wa2.inventoryorders.common.handler.toDto
 import it.polito.wa2.inventoryorders.seats.domain.HoldToken
 import it.polito.wa2.inventoryorders.seats.domain.SeatState
 import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
@@ -13,9 +13,7 @@ import java.util.UUID
 // ---- HoldToken: a UUID in the body; an ETag, between double quotes, in the headers ----
 
 /** If-Match → token. Anything that is not the ETag of a hold is refused. */
-fun HoldToken.Companion.fromETag(eTag: String, name: String) = field(name) {
-    HoldToken(UUID.fromString(eTag.removeSurrounding("\"")))
-}
+fun String.toHoldToken(name: String) = field(name) { HoldToken(UUID.fromString(removeSurrounding("\""))) }
 
 fun HoldToken.toETag() = "\"$value\""
 
@@ -44,3 +42,6 @@ fun SessionSeat.toDto(): HoldResponse {
         expiresAt = hold.expiresAt,
     )
 }
+
+/** The holds of the caller: schema HoldList of openapi.yaml. */
+fun List<SessionSeat>.toDto() = HoldListResponse(items = map { it.toDto() })

@@ -1,15 +1,13 @@
 package it.polito.wa2.inventoryorders.seats.domain
 
-import it.polito.wa2.inventoryorders.common.CustomerId
-import it.polito.wa2.inventoryorders.common.SessionSeatId
+import it.polito.wa2.inventoryorders.common.domain.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
 import java.time.Instant
 import java.util.UUID
 
 /** Token of a hold: new at every hold, sent as ETag and required by If-Match to release it (ADR-0006). */
 data class HoldToken(val value: UUID) {
     override fun toString() = value.toString()
-
-    companion object
 }
 
 /** The state of a session seat, with the data of that state (ADR-0003). */

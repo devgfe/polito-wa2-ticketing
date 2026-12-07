@@ -1,12 +1,10 @@
-package it.polito.wa2.inventoryorders.common
+package it.polito.wa2.inventoryorders.common.domain
 
 import java.util.UUID
 
 /** Customer, as identified by Keycloak. */
 data class CustomerId(val value: UUID) {
     override fun toString() = value.toString()
-
-    companion object
 }
 
 /** Event identifier: a positive integer. */
@@ -21,30 +19,47 @@ data class SessionId(val value: Long) {
     override fun toString() = value.toString()
 }
 
+/** Price tier identifier: a positive integer. */
+data class PriceTierId(val value: Long) {
+    init { require(value >= 1) { "priceTierId must be at least 1" } }
+    override fun toString() = value.toString()
+}
+
 /** A session of an event. */
 data class SessionRef(val eventId: EventId, val sessionId: SessionId) {
     override fun toString() = "event $eventId session $sessionId"
+}
 
-    companion object
+/** Sector identifier: a positive integer. */
+data class SectorId(val value: Long) {
+    init { require(value >= 1) { "sectorId must be at least 1" } }
+    override fun toString() = value.toString()
+}
+
+/** Row of a sector, such as F. */
+data class Row(val value: String) {
+    init { require(value.length in 1..MAX_LENGTH) { "row must have 1 to $MAX_LENGTH characters" } }
+    override fun toString() = value
+
+    companion object {
+        const val MAX_LENGTH = 10
+    }
+}
+
+/** Number of a seat in its row: a positive integer. */
+data class SeatNumber(val value: Int) {
+    init { require(value >= 1) { "number must be at least 1" } }
+    override fun toString() = value.toString()
 }
 
 /** A seat of the venue: sector, row and number. */
-data class SeatRef(val sectorId: Long, val row: String, val number: Int) : Comparable<SeatRef> {
-    init {
-        require(sectorId >= 1) { "sectorId must be at least 1" }
-        require(row.length in 1..MAX_ROW_LENGTH) { "row must have 1 to $MAX_ROW_LENGTH characters" }
-        require(number >= 1) { "number must be at least 1" }
-    }
+data class SeatRef(val sectorId: SectorId, val row: Row, val number: SeatNumber) : Comparable<SeatRef> {
 
     /** Seats are always locked in this order, so two requests never deadlock. */
     override fun compareTo(other: SeatRef): Int =
-        compareValuesBy(this, other, { it.sectorId }, { it.row }, { it.number })
+        compareValuesBy(this, other, { it.sectorId.value }, { it.row.value }, { it.number.value })
 
     override fun toString() = "$sectorId/$row$number"
-
-    companion object {
-        const val MAX_ROW_LENGTH = 10
-    }
 }
 
 /** A seat in a session: one row of session_seat. The venue comes from the event (ADR-0003). */

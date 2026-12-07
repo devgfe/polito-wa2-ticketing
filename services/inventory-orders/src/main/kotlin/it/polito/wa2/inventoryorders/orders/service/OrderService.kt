@@ -1,28 +1,32 @@
 package it.polito.wa2.inventoryorders.orders.service
 
-import it.polito.wa2.inventoryorders.common.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
+import it.polito.wa2.inventoryorders.common.service.CustomerLock
 import it.polito.wa2.inventoryorders.config.OrdersProperties
 import it.polito.wa2.inventoryorders.errors.IdempotencyKeyReused
+import it.polito.wa2.inventoryorders.errors.NotFound
+import it.polito.wa2.inventoryorders.errors.OrderNotCancellable
 import it.polito.wa2.inventoryorders.errors.SeatNotHeld
+import it.polito.wa2.inventoryorders.orders.domain.CancellationReason
 import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.NewOrder
 import it.polito.wa2.inventoryorders.orders.domain.Order
 import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
 import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.OrderItem
+import it.polito.wa2.inventoryorders.orders.domain.OrderState
 import it.polito.wa2.inventoryorders.orders.domain.RequestHash
+import it.polito.wa2.inventoryorders.seats.service.SeatService
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
-import java.time.temporal.ChronoUnit
 import java.util.HexFormat
 
 /** Where a page of orders starts: after this order, in the list sorted newest first. */
-data class OrderCursor(val orderedAt: Instant, val id: OrderId) {
-    companion object
-}
+data class OrderCursor(val orderedAt: Instant, val id: OrderId)
 
 /** How many orders a page has. */
 data class PageLimit(val value: Int) {
@@ -38,11 +42,26 @@ data class PageLimit(val value: Int) {
 /** A page of orders, and the cursor of the next page (null on the last one). */
 data class OrderPage(val orders: List<Order>, val next: OrderCursor?)
 
-/** The use cases of the orders: create and list (ADR-0005). */
+/** Result of cancelOrder: in both cases the order is now CANCELLED. */
+sealed interface CancelOrderResult {
+    val order: Order
+
+    /** Cancelled now: 201. */
+    data class Cancelled(override val order: Order) : CancelOrderResult
+
+    /** Already cancelled by an earlier request: 200, with the order as it was saved. */
+    data class AlreadyCancelled(override val order: Order) : CancelOrderResult
+}
+
+/**
+ * The use cases of the orders: create, read, list and cancel (ADR-0005). Each one reads the clock once.
+ * The seats change only through SeatService, which keeps the seat map and its stream up to date.
+ */
 @Service
 class OrderService(
     private val orders: OrderRepository,
-    private val heldSeats: HeldSeatRepository,
+    private val seats: SeatService,
+    private val customerLock: CustomerLock,
     private val clock: Clock,
     private val props: OrdersProperties,
 ) {
@@ -52,7 +71,7 @@ class OrderService(
     fun createOrder(customer: CustomerId, key: IdempotencyKey, input: NewOrder): Order {
         // 1. One request of this customer at a time: a parallel retry with the same key
         //    waits here, then finds the order saved by the first one (ADR-0005)
-        orders.lockCustomer(customer)
+        customerLock.lock(customer)
 
         // 2. Key already used: same request → the saved order; different request → 422 (ADR-0005)
         val requestHash = requestHash(input)
@@ -66,14 +85,14 @@ class OrderService(
         // 3. Every seat goes from HELD to ORDERED, in one UPDATE each (ADR-0003):
         //    from now on it neither expires nor can be released, until the payment ends.
         //    A seat not held by the customer (free, expired, taken, ordered or sold) gives 409;
-        //    the rollback brings the seats already changed back to HELD
-        val now = now()
+        //    the rollback brings the seats already changed back to HELD.
+        val now = clock.instant()
         val items = input.items
             .sortedBy { it.seat }       // seats are always locked in the same order
             .map { item ->
-                val held = heldSeats.markOrdered(input.session, item.seat, customer, now)
+                val price = seats.markOrdered(SessionSeatId(input.session, item.seat), customer, now)
                     ?: throw SeatNotHeld(item.seat)
-                OrderItem(item.seat, item.holder, held.price)
+                OrderItem(item.seat, item.holder, price)
             }
 
         // 4. Save order and key, valid for idempotencyKeyTtl from now
@@ -90,6 +109,11 @@ class OrderService(
         return order
     }
 
+    /** An order of the customer; 404 also when it belongs to another customer, so that its existence is hidden. */
+    @Transactional(readOnly = true)
+    fun getOrder(customer: CustomerId, id: OrderId): Order =
+        orders.findById(id)?.takeIf { it.customer == customer } ?: throw NotFound("order $id")
+
     /** The orders of the customer, newest first, one page at a time. */
     @Transactional(readOnly = true)
     fun listOrders(customer: CustomerId, after: OrderCursor?, limit: PageLimit): OrderPage {
@@ -97,6 +121,39 @@ class OrderService(
         val page = rows.take(limit.value)
         val next = if (rows.size > limit.value) OrderCursor(page.last().orderedAt, page.last().id) else null
         return OrderPage(page, next)
+    }
+
+    /** Cancels a paid order of the customer within the refund window, and frees its seats (ADR-0005). */
+    @Transactional
+    fun cancelOrder(customer: CustomerId, id: OrderId, reason: CancellationReason): CancelOrderResult {
+        // 1. One request of this customer at a time: two cancellations of the same order run one after the other
+        customerLock.lock(customer)
+        val now = clock.instant()
+        val order = orders.findById(id)?.takeIf { it.customer == customer } ?: throw NotFound("order $id")
+
+        // 2. Only a paid order can be cancelled; a repeated request gets the order already cancelled
+        when (order.state) {
+            is OrderState.Paid -> {}
+            is OrderState.Cancelled -> return CancelOrderResult.AlreadyCancelled(order)
+            else -> throw OrderNotCancellable("order $id is not paid")
+        }
+
+        // 3. The refund window closes refundWindow before the session starts
+        val startsAt = orders.sessionStartsAt(order.session) ?: error("session ${order.session} of order $id not found")
+        val closesAt = startsAt.minus(props.refundWindow)
+        if (now >= closesAt) throw OrderNotCancellable("the refund window of order $id closed at $closesAt")
+
+        // 4. The order becomes CANCELLED and its seats FREE. The seats of a paid order are SOLD:
+        //    any other state is a bug, and the exception rolls back the whole cancellation
+        orders.markCancelled(id, now, reason)
+        order.items.forEach {
+            check(seats.releaseSold(SessionSeatId(order.session, it.seat), now)) {
+                "seat ${it.seat} of the paid order $id is not sold"
+            }
+        }
+
+        // TODO(saga): publish "order cancelled", so that Payments refunds the payment (ADR-0005)
+        return CancelOrderResult.Cancelled(order.copy(state = OrderState.Cancelled(now, reason)))
     }
 
     /**
@@ -109,9 +166,9 @@ class OrderService(
             add(input.session.sessionId.value.toString())
             add(input.customerEmail.value)
             input.items.forEach {
-                add(it.seat.sectorId.toString())
-                add(it.seat.row)
-                add(it.seat.number.toString())
+                add(it.seat.sectorId.value.toString())
+                add(it.seat.row.value)
+                add(it.seat.number.value.toString())
                 add(it.holder.firstName)
                 add(it.holder.lastName)
             }
@@ -120,7 +177,4 @@ class OrderService(
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
         return RequestHash(HexFormat.of().formatHex(digest))
     }
-
-    /** The current time, to the microsecond: the precision that PostgreSQL keeps. */
-    private fun now(): Instant = clock.instant().truncatedTo(ChronoUnit.MICROS)
 }

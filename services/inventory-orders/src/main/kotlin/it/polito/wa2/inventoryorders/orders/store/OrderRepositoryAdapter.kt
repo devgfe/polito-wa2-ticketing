@@ -1,21 +1,12 @@
 package it.polito.wa2.inventoryorders.orders.store
 
-import it.polito.wa2.inventoryorders.common.Cents
-import it.polito.wa2.inventoryorders.common.CurrencyCode
-import it.polito.wa2.inventoryorders.common.CustomerId
-import it.polito.wa2.inventoryorders.common.EventId
-import it.polito.wa2.inventoryorders.common.SeatRef
-import it.polito.wa2.inventoryorders.common.SessionId
-import it.polito.wa2.inventoryorders.common.SessionRef
-import it.polito.wa2.inventoryorders.orders.domain.Email
-import it.polito.wa2.inventoryorders.orders.domain.FailureReason
-import it.polito.wa2.inventoryorders.orders.domain.Holder
+import it.polito.wa2.inventoryorders.common.domain.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.orders.domain.CancellationReason
 import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.Order
 import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
 import it.polito.wa2.inventoryorders.orders.domain.OrderId
-import it.polito.wa2.inventoryorders.orders.domain.OrderItem
-import it.polito.wa2.inventoryorders.orders.domain.OrderState
 import it.polito.wa2.inventoryorders.orders.domain.RequestHash
 import it.polito.wa2.inventoryorders.orders.service.KeyedOrder
 import it.polito.wa2.inventoryorders.orders.service.MaxRows
@@ -27,7 +18,7 @@ import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Repository
 import java.time.Instant
 
-/** Adapter of OrderRepository on PostgreSQL, with JPA (ADR-0002). */
+/** Adapter of OrderRepository on PostgreSQL, with JPA (ADR-0002). The conversions are in OrderEntity.kt. */
 @Repository
 class OrderRepositoryAdapter(
     private val orders: OrderJpaRepository,
@@ -36,46 +27,26 @@ class OrderRepositoryAdapter(
     private val em: EntityManager,
 ) : OrderRepository {
 
-    /** The same advisory lock as the holds: PostgreSQL releases it by itself at commit or rollback. */
-    override fun lockCustomer(customer: CustomerId) {
-        em.createNativeQuery("SELECT 1 FROM pg_advisory_xact_lock(hashtext(:customer))")
-            .setParameter("customer", customer.value.toString())
-            .singleResult
-    }
-
     override fun findByIdempotencyKey(customer: CustomerId, key: IdempotencyKey): KeyedOrder? {
         val saved = keys.findByIdOrNull(IdempotencyKeyId(customer.value, key.value)) ?: return null
-        val order = orders.findByIdOrNull(saved.orderId)
+        val order = findById(OrderId(saved.orderId))
             ?: error("order ${saved.orderId} of an Idempotency-Key not found")   // the foreign key forbids it
-        return KeyedOrder(RequestHash(saved.requestHash), order.toOrder(items.findByOrderIds(listOf(saved.orderId))))
+        return KeyedOrder(RequestHash(saved.requestHash), order)
+    }
+
+    override fun findById(id: OrderId): Order? {
+        val order = orders.findByIdOrNull(id.value) ?: return null
+        return order.toOrder(items.findByOrderIds(listOf(id.value)))
     }
 
     override fun create(draft: OrderDraft, key: IdempotencyKey, requestHash: RequestHash, keyExpiresAt: Instant): Order {
         val event = em.find(EventEntity::class.java, draft.session.eventId.value)
             ?: error("event ${draft.session.eventId} not found")
-        val order = OrderEntity(
-            eventId = draft.session.eventId.value,
-            sessionId = draft.session.sessionId.value,
-            customerId = draft.customer.value,
-            customerEmail = draft.customerEmail.value,
-            currency = event.currency,
-            orderedAt = draft.orderedAt,
-            status = "PENDING",
-        )
+        val order = draft.toEntity(event.currency)
         em.persist(order) // the INSERT runs now and sets the id
         val orderId = order.requireId()
 
-        val rows = draft.items.map {
-            OrderItemEntity(
-                id = OrderItemId(
-                    orderId, draft.session.eventId.value, draft.session.sessionId.value, event.venueId,
-                    it.seat.sectorId, it.seat.row, it.seat.number,
-                ),
-                holderFirstName = it.holder.firstName,
-                holderLastName = it.holder.lastName,
-                price = it.price.value,
-            )
-        }
+        val rows = draft.items.map { it.toEntity(orderId, draft.session, event.venueId) }
         rows.forEach { em.persist(it) }
         em.persist(
             IdempotencyKeyEntity(
@@ -98,42 +69,31 @@ class OrderRepositoryAdapter(
         return rows.map { it.toOrder(itemsByOrder[it.requireId()].orEmpty()) }
     }
 
-    /** A saved or loaded order always has an id. */
-    private fun OrderEntity.requireId(): Long = checkNotNull(id) { "order without id: not saved yet" }
-
-    /** A column that the CHECKs of the table guarantee for the current status. */
-    private fun <T : Any> OrderEntity.column(value: T?, name: String): T =
-        checkNotNull(value) { "order $id is $status without $name" }
-
-    private fun OrderEntity.toOrder(itemRows: List<OrderItemEntity>) = Order(
-        id = OrderId(requireId()),
-        session = SessionRef(EventId(eventId), SessionId(sessionId)),
-        customer = CustomerId(customerId),
-        customerEmail = Email(customerEmail),
-        currency = CurrencyCode(currency),
-        orderedAt = orderedAt,
-        items = itemRows.map { it.toOrderItem() }.sortedBy { it.seat },
-        state = toState(),
-    )
-
-    private fun OrderEntity.toState(): OrderState = when (status) {
-        "PENDING" -> OrderState.Pending(payerActionUrl)
-        "PAID" -> OrderState.Paid(column(paidAt, "paid_at"))
-        "FAILED" -> OrderState.Failed(
-            column(failedAt, "failed_at"),
-            FailureReason.valueOf(column(failureReason, "failure_reason")),
-        )
-        "CANCELLED" -> OrderState.Cancelled(
-            column(paidAt, "paid_at"),
-            column(cancelledAt, "cancelled_at"),
-            column(cancellationReason, "cancellation_reason"),
-        )
-        else -> error("unknown order status: $status")
+    /**
+     * Changes the managed entity: dirty checking writes it at the commit. The order was read in the same
+     * transaction, so findByIdOrNull finds it in the persistence context, without a query.
+     */
+    override fun markCancelled(id: OrderId, cancelledAt: Instant, reason: CancellationReason) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        order.status = "CANCELLED"
+        order.cancelledAt = cancelledAt
+        order.cancellationReason = reason.value
     }
 
-    private fun OrderItemEntity.toOrderItem() = OrderItem(
-        seat = SeatRef(id.sectorId, id.row, id.number),
-        holder = Holder(holderFirstName, holderLastName),
-        price = Cents(price),
-    )
+    /** starts_at is the local time of the venue: AT TIME ZONE turns it into an instant, as for the sales of the seats. */
+    override fun sessionStartsAt(session: SessionRef): Instant? =
+        em.createNativeQuery(
+            """
+            SELECT s.starts_at AT TIME ZONE v.time_zone
+            FROM session s
+            JOIN event e ON e.id = s.event_id
+            JOIN venue v ON v.id = e.venue_id
+            WHERE s.event_id = :eventId AND s.id = :sessionId
+            """,
+            Instant::class.java,
+        )
+            .setParameter("eventId", session.eventId.value)
+            .setParameter("sessionId", session.sessionId.value)
+            .resultList
+            .firstOrNull() as Instant?
 }

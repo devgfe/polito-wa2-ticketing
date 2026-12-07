@@ -1,14 +1,15 @@
 package it.polito.wa2.inventoryorders.seats.handler
 
-import it.polito.wa2.inventoryorders.common.CUSTOMER_HEADER
-import it.polito.wa2.inventoryorders.common.CustomerId
-import it.polito.wa2.inventoryorders.common.DEFAULT_CUSTOMER_ID
-import it.polito.wa2.inventoryorders.common.SeatRef
-import it.polito.wa2.inventoryorders.common.SeatRefDto
-import it.polito.wa2.inventoryorders.common.SessionRef
-import it.polito.wa2.inventoryorders.common.SessionRefDto
-import it.polito.wa2.inventoryorders.common.SessionSeatId
-import it.polito.wa2.inventoryorders.common.fromDto
+import it.polito.wa2.inventoryorders.common.handler.USER_HEADER
+import it.polito.wa2.inventoryorders.common.handler.toCustomerId
+import it.polito.wa2.inventoryorders.common.handler.toEventId
+import it.polito.wa2.inventoryorders.common.handler.toSessionId
+import it.polito.wa2.inventoryorders.common.handler.toSectorId
+import it.polito.wa2.inventoryorders.common.handler.toRow
+import it.polito.wa2.inventoryorders.common.handler.toSeatNumber
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.common.domain.SeatRef
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
 import it.polito.wa2.inventoryorders.seats.domain.HoldToken
 import it.polito.wa2.inventoryorders.seats.service.HoldService
 import it.polito.wa2.inventoryorders.seats.service.PlaceHoldResult
@@ -39,7 +40,7 @@ class HoldController(private val holds: HoldService) {
         @PathVariable sectorId: String,
         @PathVariable row: String,
         @PathVariable number: Int,
-        @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<HoldResponse> {
         val id = sessionSeatId(eventId, sessionId, sectorId, row, number)
         val result = holds.placeHold(id, customerId(customer))
@@ -62,7 +63,7 @@ class HoldController(private val holds: HoldService) {
         @PathVariable sectorId: String,
         @PathVariable row: String,
         @PathVariable number: Int,
-        @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<HoldResponse> {
         val body = holds.getHold(sessionSeatId(eventId, sessionId, sectorId, row, number), customerId(customer)).toDto()
         return ResponseEntity.ok()
@@ -80,10 +81,10 @@ class HoldController(private val holds: HoldService) {
         @PathVariable row: String,
         @PathVariable number: Int,
         @RequestHeader(name = "If-Match") ifMatch: String,
-        @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<Void> {
         val id = sessionSeatId(eventId, sessionId, sectorId, row, number)
-        val token = HoldToken.fromETag(ifMatch, "If-Match")
+        val token = ifMatch.toHoldToken("If-Match")
         holds.releaseHold(id, customerId(customer), token)
         return ResponseEntity.noContent().build()
     }
@@ -91,21 +92,21 @@ class HoldController(private val holds: HoldService) {
     /** listHolds: the active holds of the caller, in every session. */
     @GetMapping("/holds")
     fun list(
-        @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<HoldListResponse> =
         ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
-            .body(HoldListResponse(holds.listHolds(customerId(customer)).map { it.toDto() }))
+            .body(holds.listHolds(customerId(customer)).toDto())
 
     /** The seat of the path, as domain types. */
     private fun sessionSeatId(eventId: String, sessionId: String, sectorId: String, row: String, number: Int) =
         SessionSeatId(
-            SessionRef.fromDto(SessionRefDto(eventId, sessionId), "session"),
-            SeatRef.fromDto(SeatRefDto(sectorId, row, number), "seat"),
+            SessionRef(eventId.toEventId("eventId"), sessionId.toSessionId("sessionId")),
+            SeatRef(sectorId.toSectorId("sectorId"), row.toRow("row"), number.toSeatNumber("number")),
         )
 
-    /** The customer of the header, as a domain type. */
-    private fun customerId(customer: String) = CustomerId.fromDto(customer, CUSTOMER_HEADER)
+    /** The user of the header, as a customer. */
+    private fun customerId(customer: String) = customer.toCustomerId(USER_HEADER)
 
     /** Location of a new hold: the URI of the hold itself, as seen through the gateway. */
     private fun holdUri(id: SessionSeatId): URI =
@@ -113,7 +114,7 @@ class HoldController(private val holds: HoldService) {
             .encode()
             .buildAndExpand(
                 id.session.eventId.value, id.session.sessionId.value,
-                id.seat.sectorId, id.seat.row, id.seat.number,
+                id.seat.sectorId.value, id.seat.row.value, id.seat.number.value,
             )
             .toUri()
 }

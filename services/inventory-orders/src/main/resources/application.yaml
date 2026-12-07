@@ -45,3 +45,4 @@ seats:
 
 orders:
   idempotency-key-ttl: 24h          # ADR-0005
+  refund-window: 48h                # ADR-0005

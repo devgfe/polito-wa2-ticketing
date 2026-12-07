@@ -1,18 +1,14 @@
 package it.polito.wa2.inventoryorders.orders.handler
 
-import it.polito.wa2.inventoryorders.common.CUSTOMER_HEADER
-import it.polito.wa2.inventoryorders.common.CustomerId
-import it.polito.wa2.inventoryorders.common.DEFAULT_CUSTOMER_ID
-import it.polito.wa2.inventoryorders.common.fromDto
-import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
-import it.polito.wa2.inventoryorders.orders.domain.NewOrder
+import it.polito.wa2.inventoryorders.common.handler.USER_HEADER
+import it.polito.wa2.inventoryorders.common.handler.toCustomerId
 import it.polito.wa2.inventoryorders.orders.domain.OrderId
-import it.polito.wa2.inventoryorders.orders.service.OrderCursor
+import it.polito.wa2.inventoryorders.orders.service.CancelOrderResult
 import it.polito.wa2.inventoryorders.orders.service.OrderService
-import it.polito.wa2.inventoryorders.orders.service.PageLimit
 import org.springframework.http.CacheControl
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
+import org.springframework.web.bind.annotation.PathVariable
 import org.springframework.web.bind.annotation.PostMapping
 import org.springframework.web.bind.annotation.RequestBody
 import org.springframework.web.bind.annotation.RequestHeader
@@ -31,12 +27,12 @@ class OrderController(private val orders: OrderService) {
     fun create(
         @RequestHeader(name = "Idempotency-Key") key: String,
         @RequestBody input: OrderInput,
-        @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<OrderResponse> {
         val order = orders.createOrder(
             customerId(customer),
-            IdempotencyKey.fromDto(key, "Idempotency-Key"),
-            NewOrder.fromDto(input),
+            key.toIdempotencyKey("Idempotency-Key"),
+            input.toNewOrder(),
         )
         return ResponseEntity.created(orderUri(order.id))
             .cacheControl(CacheControl.noStore())
@@ -48,22 +44,55 @@ class OrderController(private val orders: OrderService) {
     fun list(
         @RequestParam(required = false) cursor: String?,
         @RequestParam(required = false) limit: Int?,
-        @RequestHeader(name = CUSTOMER_HEADER, defaultValue = DEFAULT_CUSTOMER_ID) customer: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<OrderPageResponse> {
-        val pageLimit = PageLimit.fromDto(limit, "limit")
-        val after = cursor?.let { OrderCursor.fromDto(it, "cursor") }
+        val pageLimit = limit.toPageLimit("limit")
+        val after = cursor?.toOrderCursor("cursor")
         val page = orders.listOrders(customerId(customer), after, pageLimit)
         return ResponseEntity.ok()
             .cacheControl(CacheControl.noStore())
             .body(page.toDto(pageLimit))
     }
 
-    /** The customer of the header, as a domain type. */
-    private fun customerId(customer: String) = CustomerId.fromDto(customer, CUSTOMER_HEADER)
+    /** getOrder: 404 also when the order belongs to another customer. */
+    @GetMapping("/{orderId}")
+    fun get(
+        @PathVariable orderId: String,
+        @RequestHeader(name = USER_HEADER) customer: String,
+    ): ResponseEntity<OrderResponse> {
+        val order = orders.getOrder(customerId(customer), orderId.toOrderId("orderId"))
+        return ResponseEntity.ok()
+            .cacheControl(CacheControl.noStore())
+            .body(order.toDto())
+    }
+
+    /**
+     * cancelOrder: 201 with the Location of the order, which now shows the cancellation;
+     * 200 when an earlier request already cancelled the order. The body is the order in both cases.
+     */
+    @PostMapping("/{orderId}/cancellation")
+    fun cancel(
+        @PathVariable orderId: String,
+        @RequestBody input: CancellationInput,
+        @RequestHeader(name = USER_HEADER) customer: String,
+    ): ResponseEntity<OrderResponse> {
+        val id = orderId.toOrderId("orderId")
+        val result = orders.cancelOrder(customerId(customer), id, input.toCancellationReason())
+        val response = when (result) {
+            is CancelOrderResult.Cancelled -> ResponseEntity.created(orderUri(id))
+            is CancelOrderResult.AlreadyCancelled -> ResponseEntity.ok()
+        }
+        return response
+            .cacheControl(CacheControl.noStore())
+            .body(result.order.toDto())
+    }
+
+    /** The user of the header, as a customer. */
+    private fun customerId(customer: String) = customer.toCustomerId(USER_HEADER)
 
     /** Location of an order. */
     private fun orderUri(id: OrderId): URI =
         UriComponentsBuilder.fromPath("/api/v1/orders/{orderId}")
-            .buildAndExpand(id.value)
+            .buildAndExpand(id.toDto())
             .toUri()
 }

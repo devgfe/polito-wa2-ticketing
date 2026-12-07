@@ -1,6 +1,6 @@
 package it.polito.wa2.inventoryorders.config
 
-import it.polito.wa2.inventoryorders.common.MAX_SEATS_PER_CUSTOMER
+import it.polito.wa2.inventoryorders.common.domain.MAX_SEATS_PER_CUSTOMER
 import jakarta.validation.constraints.Max
 import jakarta.validation.constraints.Min
 import org.springframework.boot.context.properties.ConfigurationProperties

@@ -1,9 +1,12 @@
 package it.polito.wa2.inventoryorders.orders.service
 
-import it.polito.wa2.inventoryorders.common.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.orders.domain.CancellationReason
 import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.Order
 import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
+import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.RequestHash
 import java.time.Instant
 
@@ -16,21 +19,24 @@ data class MaxRows(val value: Int) {
     override fun toString() = value.toString()
 }
 
-/** Port on the tables orders, order_item and idempotency_key. */
+/** Port on the tables orders, order_item and idempotency_key, and on the read-only copies of the catalogue. */
 interface OrderRepository {
-
-    /**
-     * Makes the other requests of this customer wait until the end of the transaction,
-     * so that two of them never create an order at the same time (ADR-0005).
-     */
-    fun lockCustomer(customer: CustomerId)
 
     /** The order created by this customer with this key; null if the key was never used. */
     fun findByIdempotencyKey(customer: CustomerId, key: IdempotencyKey): KeyedOrder?
+
+    /** The order with this id, of any customer; null if it does not exist. */
+    fun findById(id: OrderId): Order?
 
     /** Saves a new PENDING order, its items and its Idempotency-Key, valid until keyExpiresAt (ADR-0005). */
     fun create(draft: OrderDraft, key: IdempotencyKey, requestHash: RequestHash, keyExpiresAt: Instant): Order
 
     /** The orders of the customer, newest first, after the cursor (null: from the first), at most maxRows. */
     fun page(customer: CustomerId, after: OrderCursor?, maxRows: MaxRows): List<Order>
+
+    /** Saves a PAID order as CANCELLED at cancelledAt, with the reason of the customer (ADR-0005). */
+    fun markCancelled(id: OrderId, cancelledAt: Instant, reason: CancellationReason)
+
+    /** When the session starts; null if the session does not exist. */
+    fun sessionStartsAt(session: SessionRef): Instant?
 }

@@ -1,7 +1,7 @@
 package it.polito.wa2.inventoryorders.errors
 
-import it.polito.wa2.inventoryorders.common.SeatRef
-import it.polito.wa2.inventoryorders.common.SessionRef
+import it.polito.wa2.inventoryorders.common.domain.SeatRef
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
 
 /**
  * Taxonomy of the failures of the service. Services and handlers throw them;
@@ -17,8 +17,14 @@ class MalformedRequest(detail: String) : AppException(detail)
 /** A value that its type refuses; errors names it. → 422 validation_failed */
 class ValidationFailed(val errors: List<FieldViolation>) : AppException("the request has invalid fields")
 
+/** One invalid value, in the errors[] of a 422 (FieldError in openapi.yaml). */
+data class FieldViolation(val field: String, val code: String, val detail: String)
+
 /** The Idempotency-Key was already used by this customer for a different body (ADR-0005). → 422 */
 class IdempotencyKeyReused : AppException("the Idempotency-Key was used for a different request")
+
+/** → 403 forbidden */
+class Forbidden(detail: String) : AppException(detail)
 
 /** → 404 not_found */
 class NotFound(what: String) : AppException("$what not found")
@@ -40,10 +46,10 @@ class HoldChanged(seat: SeatRef) : AppException("seat $seat is held by the calle
 /** An order names a seat that the customer does not hold (ADR-0006). → 409 seat_not_held */
 class SeatNotHeld(seat: SeatRef) : AppException("seat $seat is not held by the customer")
 
+/** The order cannot be cancelled in its current state (ADR-0005). → 409 order_not_cancellable */
+class OrderNotCancellable(detail: String) : AppException(detail)
+
 // ---- A dependency failed (server-owned) ----
 
 /** createPayment timed out or failed; the order stays PENDING (ADR-0004). → 503 + Retry-After */
 class PaymentsUnavailable(detail: String) : AppException(detail)
-
-/** One invalid value, in the errors[] of a 422 (FieldError in openapi.yaml). */
-data class FieldViolation(val field: String, val code: String, val detail: String)
