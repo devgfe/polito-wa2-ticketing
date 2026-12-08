@@ -18,6 +18,7 @@ import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatCode
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -26,8 +27,8 @@ import java.time.ZoneOffset
 import java.util.UUID
 
 /** Queries are stubbed and the result is asserted; only markHeld, the command that takes the seat, is verified. */
+@Tag("unit")
 class HoldServiceTest {
-
     private val seats = mockk<SessionSeatRepository>()
     private val seatService = mockk<SeatService>()
     private val customerLock = mockk<CustomerLock>(relaxUnitFun = true)

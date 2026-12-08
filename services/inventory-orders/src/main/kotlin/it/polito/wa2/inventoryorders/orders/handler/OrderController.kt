@@ -20,8 +20,9 @@ import java.net.URI
 
 @RestController
 @RequestMapping("/api/v1/orders")
-class OrderController(private val orders: OrderService) {
-
+class OrderController(
+    private val orders: OrderService,
+) {
     /** createOrder: 201 with Location, also when a retry with the same key gets the saved order (ADR-0005). */
     @PostMapping
     fun create(
@@ -29,12 +30,14 @@ class OrderController(private val orders: OrderService) {
         @RequestBody input: OrderInput,
         @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<OrderResponse> {
-        val order = orders.createOrder(
-            customerId(customer),
-            key.toIdempotencyKey("Idempotency-Key"),
-            input.toNewOrder(),
-        )
-        return ResponseEntity.created(orderUri(order.id))
+        val order =
+            orders.createOrder(
+                customerId(customer),
+                key.toIdempotencyKey("Idempotency-Key"),
+                input.toNewOrder(),
+            )
+        return ResponseEntity
+            .created(orderUri(order.id))
             .cacheControl(CacheControl.noStore())
             .body(order.toDto())
     }
@@ -49,7 +52,8 @@ class OrderController(private val orders: OrderService) {
         val pageLimit = limit.toPageLimit("limit")
         val after = cursor?.toOrderCursor("cursor")
         val page = orders.listOrders(customerId(customer), after, pageLimit)
-        return ResponseEntity.ok()
+        return ResponseEntity
+            .ok()
             .cacheControl(CacheControl.noStore())
             .body(page.toDto(pageLimit))
     }
@@ -61,7 +65,8 @@ class OrderController(private val orders: OrderService) {
         @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<OrderResponse> {
         val order = orders.getOrder(customerId(customer), orderId.toOrderId("orderId"))
-        return ResponseEntity.ok()
+        return ResponseEntity
+            .ok()
             .cacheControl(CacheControl.noStore())
             .body(order.toDto())
     }
@@ -78,10 +83,11 @@ class OrderController(private val orders: OrderService) {
     ): ResponseEntity<OrderResponse> {
         val id = orderId.toOrderId("orderId")
         val result = orders.cancelOrder(customerId(customer), id, input.toCancellationReason())
-        val response = when (result) {
-            is CancelOrderResult.Cancelled -> ResponseEntity.created(orderUri(id))
-            is CancelOrderResult.AlreadyCancelled -> ResponseEntity.ok()
-        }
+        val response =
+            when (result) {
+                is CancelOrderResult.Cancelled -> ResponseEntity.created(orderUri(id))
+                is CancelOrderResult.AlreadyCancelled -> ResponseEntity.ok()
+            }
         return response
             .cacheControl(CacheControl.noStore())
             .body(result.order.toDto())
@@ -92,7 +98,8 @@ class OrderController(private val orders: OrderService) {
 
     /** Location of an order. */
     private fun orderUri(id: OrderId): URI =
-        UriComponentsBuilder.fromPath("/api/v1/orders/{orderId}")
+        UriComponentsBuilder
+            .fromPath("/api/v1/orders/{orderId}")
             .buildAndExpand(id.toDto())
             .toUri()
 }

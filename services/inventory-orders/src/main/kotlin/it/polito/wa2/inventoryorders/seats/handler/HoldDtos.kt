@@ -30,7 +30,9 @@ data class HoldResponse(
 )
 
 /** Response of GET /holds: schema HoldList of openapi.yaml. */
-data class HoldListResponse(val items: List<HoldResponse>)
+data class HoldListResponse(
+    val items: List<HoldResponse>,
+)
 
 /** HoldService returns only held seats: any other state is a bug. */
 fun SessionSeat.toDto(): HoldResponse {

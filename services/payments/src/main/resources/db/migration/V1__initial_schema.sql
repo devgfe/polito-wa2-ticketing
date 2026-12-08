@@ -19,7 +19,7 @@ CREATE TABLE paypal_payment (
     operation_id      BIGINT PRIMARY KEY REFERENCES psp_operation (id),
     expires_at        TIMESTAMPTZ NOT NULL,
     paypal_order_id   TEXT UNIQUE,
-    payer_action_url  TEXT,
+    payment_url       TEXT,
     paypal_capture_id TEXT UNIQUE
 );
 

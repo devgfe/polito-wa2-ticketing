@@ -11,7 +11,7 @@ spring:
     deserialization:
       fail-on-unknown-properties: true     # strict requests: an unknown field is a 400
   datasource:
-    url: jdbc:postgresql://localhost:5433/inventory_orders
+    url: jdbc:postgresql://localhost:5432/inventory_orders
     username: inventory_orders             # development values only
     password: inventory_orders
     hikari:

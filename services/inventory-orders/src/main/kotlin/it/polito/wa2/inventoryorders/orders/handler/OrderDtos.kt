@@ -24,10 +24,10 @@ import it.polito.wa2.inventoryorders.orders.domain.OrderState
 import it.polito.wa2.inventoryorders.orders.service.OrderCursor
 import it.polito.wa2.inventoryorders.orders.service.OrderPage
 import it.polito.wa2.inventoryorders.orders.service.PageLimit
+import java.net.URI
 import java.time.Instant
 import java.util.Base64
 import java.util.UUID
-import java.net.URI
 
 // ---- OrderId: a string in the contract, in the path and in the responses ----
 
@@ -43,7 +43,10 @@ fun Email.toDto() = value
 
 // ---- Holder: in the requests and in the responses ----
 
-data class HolderDto(val firstName: String, val lastName: String)
+data class HolderDto(
+    val firstName: String,
+    val lastName: String,
+)
 
 fun HolderDto.toHolder(name: String) = field(name) { Holder(firstName, lastName) }
 
@@ -51,21 +54,29 @@ fun Holder.toDto() = HolderDto(firstName, lastName)
 
 // ---- NewOrder: schema OrderInput, only in the requests ----
 
-data class OrderItemInput(val seat: SeatRefDto, val holder: HolderDto)
+data class OrderItemInput(
+    val seat: SeatRefDto,
+    val holder: HolderDto,
+)
 
-data class OrderInput(val session: SessionRefDto, val customerEmail: String, val items: List<OrderItemInput>)
+data class OrderInput(
+    val session: SessionRefDto,
+    val customerEmail: String,
+    val items: List<OrderItemInput>,
+)
 
 /** The body of createOrder. It is the root of the body, so it names each field by its path, such as items[0].seat. */
 fun OrderInput.toNewOrder(): NewOrder {
     val sessionRef = session.toSessionRef("session")
     val email = customerEmail.toEmail("customerEmail")
-    val newItems = items.mapIndexed { i, item ->
-        NewOrderItem(
-            seat = item.seat.toSeatRef("items[$i].seat"),
-            holder = item.holder.toHolder("items[$i].holder"),
-        )
-    }
-    return field("items") { NewOrder(sessionRef, email, newItems) }     // 1 to 4 seats, all different
+    val newItems =
+        items.mapIndexed { i, item ->
+            NewOrderItem(
+                seat = item.seat.toSeatRef("items[$i].seat"),
+                holder = item.holder.toHolder("items[$i].holder"),
+            )
+        }
+    return field("items") { NewOrder(sessionRef, email, newItems) } // 1 to 4 seats, all different
 }
 
 // ---- IdempotencyKey: a UUID in the Idempotency-Key header ----
@@ -74,7 +85,9 @@ fun String.toIdempotencyKey(name: String) = field(name) { IdempotencyKey(UUID.fr
 
 // ---- CancellationReason: schema CancellationInput in the request, a string in the responses ----
 
-data class CancellationInput(val reason: String)
+data class CancellationInput(
+    val reason: String,
+)
 
 /** The body of cancelOrder. It is the root of the body, so it names its field. */
 fun CancellationInput.toCancellationReason() = field("reason") { CancellationReason(reason) }
@@ -94,29 +107,36 @@ fun PageLimit.toDto() = value
 
 // ---- OrderCursor: an opaque string, base64url of "orderedAt|id" ----
 
-fun String.toOrderCursor(name: String): OrderCursor = field(name) {
-    try {
-        val parts = String(Base64.getUrlDecoder().decode(this), Charsets.UTF_8).split('|')
-        require(parts.size == 2)
-        OrderCursor(Instant.parse(parts[0]), OrderId(parts[1].toLong()))
-    } catch (_: RuntimeException) {           // not base64, wrong shape, not an instant, not an id
-        throw IllegalArgumentException("not a cursor of this API")
+fun String.toOrderCursor(name: String): OrderCursor =
+    field(name) {
+        try {
+            val parts = String(Base64.getUrlDecoder().decode(this), Charsets.UTF_8).split('|')
+            require(parts.size == 2)
+            OrderCursor(Instant.parse(parts[0]), OrderId(parts[1].toLong()))
+        } catch (_: RuntimeException) {
+            // not base64, wrong shape, not an instant, not an id
+            throw IllegalArgumentException("not a cursor of this API")
+        }
     }
-}
 
 fun OrderCursor.toDto(): String =
     Base64.getUrlEncoder().withoutPadding().encodeToString("$orderedAt|${id.value}".toByteArray(Charsets.UTF_8))
 
 // ---- OrderItem: schema OrderItem, only in the responses ----
 
-data class OrderItemResponse(val seat: SeatRefDto, val holder: HolderDto, val price: MoneyDto)
+data class OrderItemResponse(
+    val seat: SeatRefDto,
+    val holder: HolderDto,
+    val price: MoneyDto,
+)
 
 /** The price is in the currency of the order. */
-fun OrderItem.toDto(currency: CurrencyCode) = OrderItemResponse(
-    seat = seat.toDto(),
-    holder = holder.toDto(),
-    price = Money(price, currency).toDto(),
-)
+fun OrderItem.toDto(currency: CurrencyCode) =
+    OrderItemResponse(
+        seat = seat.toDto(),
+        holder = holder.toDto(),
+        price = Money(price, currency).toDto(),
+    )
 
 // ---- Order: schema Order, only in the responses ----
 
@@ -138,31 +158,38 @@ data class OrderResponse(
     val reason: String? = null,
 )
 
-fun Order.toDto(): OrderResponse = when (val s = state) {
-    is OrderState.Pending -> fields("PENDING").copy(paymentUrl = s.paymentUrl)
-    is OrderState.Paid -> fields("PAID").copy(paidAt = s.paidAt)
-    is OrderState.Failed -> fields("FAILED").copy(failedAt = s.failedAt, failureReason = s.reason.toDto())
-    is OrderState.Cancelled -> fields("CANCELLED").copy(cancelledAt = s.cancelledAt, reason = s.reason.toDto())
-}
+fun Order.toDto(): OrderResponse =
+    when (val s = state) {
+        is OrderState.Pending -> fields("PENDING").copy(paymentUrl = s.paymentUrl)
+        is OrderState.Paid -> fields("PAID").copy(paidAt = s.paidAt)
+        is OrderState.Failed -> fields("FAILED").copy(failedAt = s.failedAt, failureReason = s.reason.toDto())
+        is OrderState.Cancelled -> fields("CANCELLED").copy(cancelledAt = s.cancelledAt, reason = s.reason.toDto())
+    }
 
 /** The fields common to every status. */
-private fun Order.fields(status: String) = OrderResponse(
-    id = id.toDto(),
-    session = session.toDto(),
-    status = status,
-    orderedAt = orderedAt,
-    customerEmail = customerEmail.toDto(),
-    total = total.toDto(),
-    items = items.map { it.toDto(currency) },
-)
+private fun Order.fields(status: String) =
+    OrderResponse(
+        id = id.toDto(),
+        session = session.toDto(),
+        status = status,
+        orderedAt = orderedAt,
+        customerEmail = customerEmail.toDto(),
+        total = total.toDto(),
+        items = items.map { it.toDto(currency) },
+    )
 
 // ---- OrderPage: schema OrderPage, only in the responses ----
 
 /** nextCursor is null on the last page; limit is the page size actually used. */
-data class OrderPageResponse(val items: List<OrderResponse>, val nextCursor: String?, val limit: Int)
-
-fun OrderPage.toDto(limit: PageLimit) = OrderPageResponse(
-    items = orders.map { it.toDto() },
-    nextCursor = next?.toDto(),
-    limit = limit.toDto(),
+data class OrderPageResponse(
+    val items: List<OrderResponse>,
+    val nextCursor: String?,
+    val limit: Int,
 )
+
+fun OrderPage.toDto(limit: PageLimit) =
+    OrderPageResponse(
+        items = orders.map { it.toDto() },
+        nextCursor = next?.toDto(),
+        limit = limit.toDto(),
+    )

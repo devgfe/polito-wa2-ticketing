@@ -10,11 +10,15 @@ import org.springframework.transaction.annotation.Transactional
 
 /** The use case of the sales: the seats sold by an event, and their total. */
 @Service
-class SalesService(private val sales: SalesRepository) {
-
+class SalesService(
+    private val sales: SalesRepository,
+) {
     /** The sales of an event; 404 if it does not exist, 403 if it belongs to another organizer. */
     @Transactional(readOnly = true)
-    fun getEventSales(event: EventId, organizer: OrganizerId): EventSales {
+    fun getEventSales(
+        event: EventId,
+        organizer: OrganizerId,
+    ): EventSales {
         val info = sales.findEvent(event) ?: throw NotFound("event $event")
         if (info.organizer != organizer) throw Forbidden("event $event belongs to another organizer")
         return EventSales(info.currency, sales.sessionSales(event))

@@ -25,26 +25,26 @@ private const val RETRY_AFTER_SECONDS = 2
  */
 @RestControllerAdvice
 class ApiExceptionHandler : ResponseEntityExceptionHandler() {
-
     private val log = LoggerFactory.getLogger(ApiExceptionHandler::class.java)
 
     /** Our failures: one status and one stable code for each class. */
     @ExceptionHandler(AppException::class)
     fun app(ex: AppException): ResponseEntity<Any> {
-        val (status, code, title) = when (ex) {
-            is MalformedRequest -> Triple(400, "malformed_request", "Malformed request")
-            is Forbidden -> Triple(403, "forbidden", "Forbidden")
-            is NotFound -> Triple(404, "not_found", "Not found")
-            is SeatTaken -> Triple(409, "seat_taken", "Seat taken")
-            is SeatNotHeld -> Triple(409, "seat_not_held", "Seat not held")
-            is HoldLimitReached -> Triple(409, "hold_limit_reached", "Hold limit reached")
-            is SalesClosed -> Triple(409, "sales_closed", "Sales closed")
-            is OrderNotCancellable -> Triple(409, "order_not_cancellable", "Order not cancellable")
-            is HoldChanged -> Triple(412, "hold_changed", "Hold changed")
-            is ValidationFailed -> Triple(422, "validation_failed", "Validation failed")
-            is IdempotencyKeyReused -> Triple(422, "idempotency_key_reused", "Idempotency key reused")
-            is PaymentsUnavailable -> Triple(503, "payments_unavailable", "Payments unavailable")
-        }
+        val (status, code, title) =
+            when (ex) {
+                is MalformedRequest -> Triple(400, "malformed_request", "Malformed request")
+                is Forbidden -> Triple(403, "forbidden", "Forbidden")
+                is NotFound -> Triple(404, "not_found", "Not found")
+                is SeatTaken -> Triple(409, "seat_taken", "Seat taken")
+                is SeatNotHeld -> Triple(409, "seat_not_held", "Seat not held")
+                is HoldLimitReached -> Triple(409, "hold_limit_reached", "Hold limit reached")
+                is SalesClosed -> Triple(409, "sales_closed", "Sales closed")
+                is OrderNotCancellable -> Triple(409, "order_not_cancellable", "Order not cancellable")
+                is HoldChanged -> Triple(412, "hold_changed", "Hold changed")
+                is ValidationFailed -> Triple(422, "validation_failed", "Validation failed")
+                is IdempotencyKeyReused -> Triple(422, "idempotency_key_reused", "Idempotency key reused")
+                is PaymentsUnavailable -> Triple(503, "payments_unavailable", "Payments unavailable")
+            }
 
         // 5xx is a defect or an outage; 409 and 412 are expected contention; the rest is a client mistake
         when (status) {
@@ -53,7 +53,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
             else -> log.debug("{} {}: {}", status, code, ex.detail)
         }
 
-        val headers = if (status == 503) retryAfter() else HttpHeaders()   // ADR-0004
+        val headers = if (status == 503) retryAfter() else HttpHeaders() // ADR-0004
         val errors = (ex as? ValidationFailed)?.errors
         return respond(status, code, title, ex.detail, headers, errors)
     }
@@ -94,7 +94,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
                     status?.name?.lowercase() ?: "error",
                     status?.reasonPhrase ?: "Error",
                     detail,
-                    headers,                                // keeps Allow on a 405
+                    headers, // keeps Allow on a 405
                     null,
                 )
             }
@@ -117,12 +117,13 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         headers: HttpHeaders,
         errors: List<FieldViolation>?,
     ): ResponseEntity<Any> {
-        val body = ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), detail).apply {
-            type = URI.create(PROBLEMS_BASE + code.replace('_', '-'))
-            this.title = title
-            setProperty("code", code)
-            if (errors != null) setProperty("errors", errors)
-        }
+        val body =
+            ProblemDetail.forStatusAndDetail(HttpStatusCode.valueOf(status), detail).apply {
+                type = URI.create(PROBLEMS_BASE + code.replace('_', '-'))
+                this.title = title
+                setProperty("code", code)
+                if (errors != null) setProperty("errors", errors)
+            }
         return ResponseEntity.status(status).headers(headers).body(body)
     }
 

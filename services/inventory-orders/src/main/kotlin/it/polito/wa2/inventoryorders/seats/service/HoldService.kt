@@ -20,10 +20,14 @@ sealed interface PlaceHoldResult {
     val seat: SessionSeat
 
     /** Held now: 201 (ADR-0006). */
-    data class Placed(override val seat: SessionSeat) : PlaceHoldResult
+    data class Placed(
+        override val seat: SessionSeat,
+    ) : PlaceHoldResult
 
     /** Already held by the caller: 200, with the same token and expiry (ADR-0006). */
-    data class AlreadyHeld(override val seat: SessionSeat) : PlaceHoldResult
+    data class AlreadyHeld(
+        override val seat: SessionSeat,
+    ) : PlaceHoldResult
 }
 
 /**
@@ -38,9 +42,11 @@ class HoldService(
     private val clock: Clock,
     private val props: SeatsProperties,
 ) {
-
     @Transactional
-    fun placeHold(id: SessionSeatId, customer: CustomerId): PlaceHoldResult {
+    fun placeHold(
+        id: SessionSeatId,
+        customer: CustomerId,
+    ): PlaceHoldResult {
         val now = clock.instant()
 
         // 1. The session exists and its sales are open
@@ -64,26 +70,32 @@ class HoldService(
         // 4. No row changed: read the seat to know why (ADR-0003)
         val current = seats.find(id) ?: throw NotFound("seat ${id.seat} of ${id.session}")
         if (current.isHeldBy(customer, now)) return PlaceHoldResult.AlreadyHeld(current)
-        throw SeatTaken(id.seat)    // held by another customer, in an order or sold
+        throw SeatTaken(id.seat) // held by another customer, in an order or sold
     }
 
     /** An ORDERED seat is no longer a hold: 404, the customer finds it in the order. */
     @Transactional(readOnly = true)
-    fun getHold(id: SessionSeatId, customer: CustomerId): SessionSeat =
+    fun getHold(
+        id: SessionSeatId,
+        customer: CustomerId,
+    ): SessionSeat =
         seats.find(id)?.takeIf { it.isHeldBy(customer, clock.instant()) }
             ?: throw NotFound("hold of seat ${id.seat} of ${id.session}")
 
     @Transactional
-    fun releaseHold(id: SessionSeatId, customer: CustomerId, token: HoldToken) {
+    fun releaseHold(
+        id: SessionSeatId,
+        customer: CustomerId,
+        token: HoldToken,
+    ) {
         val now = clock.instant()
-        if (seatService.releaseHeld(id, customer, token, now)) return    // released now: 204
+        if (seatService.releaseHeld(id, customer, token, now)) return // released now: 204
 
         val current = seats.find(id) ?: throw NotFound("seat ${id.seat} of ${id.session}")
-        if (current.isHeldWithOtherToken(customer, token, now)) throw HoldChanged(id.seat)    // stale If-Match: 412
+        if (current.isHeldWithOtherToken(customer, token, now)) throw HoldChanged(id.seat) // stale If-Match: 412
         // No longer held by the caller (free, expired, held by another, ordered or sold): 204 (ADR-0006)
     }
 
     @Transactional(readOnly = true)
-    fun listHolds(customer: CustomerId): List<SessionSeat> =
-        seats.seatsHeldBy(customer, clock.instant())
+    fun listHolds(customer: CustomerId): List<SessionSeat> = seats.seatsHeldBy(customer, clock.instant())
 }

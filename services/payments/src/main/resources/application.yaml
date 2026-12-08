@@ -11,7 +11,7 @@ spring:
     deserialization:
       fail-on-unknown-properties: true     # L12: strict requests
   datasource:
-    url: jdbc:postgresql://localhost:5433/payments
+    url: jdbc:postgresql://localhost:5432/payments
     username: payments                          # development values only
     password: payments
     hikari:

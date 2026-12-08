@@ -21,6 +21,7 @@ import it.polito.wa2.inventoryorders.seat
 import it.polito.wa2.inventoryorders.seats.service.SeatService
 import org.assertj.core.api.Assertions.assertThat
 import org.assertj.core.api.Assertions.assertThatThrownBy
+import org.junit.jupiter.api.Tag
 import org.junit.jupiter.api.Test
 import java.time.Clock
 import java.time.Duration
@@ -28,8 +29,8 @@ import java.time.Instant
 import java.time.ZoneOffset
 
 /** Queries are stubbed and the result is asserted; only the commands that are the point of a test are verified. */
+@Tag("unit")
 class OrderServiceTest {
-
     private val orders = mockk<OrderRepository>(relaxUnitFun = true)
     private val seats = mockk<SeatService>()
     private val customerLock = mockk<CustomerLock>(relaxUnitFun = true)
@@ -41,17 +42,22 @@ class OrderServiceTest {
     private val reason = CancellationReason("Cannot attend")
 
     /** An order of Anna for seats F1 and F2 of session 1. */
-    private fun order(state: OrderState, id: Long = 1, orderedAt: Instant = now.minusSeconds(3600)) = Order(
+    private fun order(
+        state: OrderState,
+        id: Long = 1,
+        orderedAt: Instant = now.minusSeconds(3600),
+    ) = Order(
         id = OrderId(id),
         session = SESSION,
         customer = ANNA,
         customerEmail = Email("anna@example.com"),
         currency = CurrencyCode("EUR"),
         orderedAt = orderedAt,
-        items = listOf(
-            OrderItem(seat(1).seat, Holder("Anna", "Rossi"), Cents(4500)),
-            OrderItem(seat(2).seat, Holder("Ben", "Bianchi"), Cents(4500)),
-        ),
+        items =
+            listOf(
+                OrderItem(seat(1).seat, Holder("Anna", "Rossi"), Cents(4500)),
+                OrderItem(seat(2).seat, Holder("Ben", "Bianchi"), Cents(4500)),
+            ),
         state = state,
     )
 
@@ -110,7 +116,7 @@ class OrderServiceTest {
 
     @Test
     fun `a page reads one order more, to know if a next page exists`() {
-        val rows = (1L..3L).map { order(paid.state, id = it, orderedAt = now.minusSeconds(it)) }    // newest first
+        val rows = (1L..3L).map { order(paid.state, id = it, orderedAt = now.minusSeconds(it)) } // newest first
         every { orders.page(ANNA, null, MaxRows(3)) } returns rows
 
         val page = service.listOrders(ANNA, null, PageLimit(2))

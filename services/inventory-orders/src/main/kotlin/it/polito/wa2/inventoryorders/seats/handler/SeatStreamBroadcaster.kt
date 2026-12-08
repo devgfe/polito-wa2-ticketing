@@ -27,13 +27,15 @@ private val HEARTBEAT_PERIOD = Duration.ofSeconds(15)
  * and the heartbeats are sent one at a time, so every change is either in the snapshot or sent after it.
  */
 @Component
-class SeatStreamBroadcaster(private val maps: SeatMapService) {
-
+class SeatStreamBroadcaster(
+    private val maps: SeatMapService,
+) {
     private val emitters = ConcurrentHashMap<SessionRef, MutableList<SseEmitter>>()
 
-    private val heartbeats = Executors.newSingleThreadScheduledExecutor().apply {
-        scheduleAtFixedRate(::sendHeartbeats, HEARTBEAT_PERIOD.toSeconds(), HEARTBEAT_PERIOD.toSeconds(), TimeUnit.SECONDS)
-    }
+    private val heartbeats =
+        Executors.newSingleThreadScheduledExecutor().apply {
+            scheduleAtFixedRate(::sendHeartbeats, HEARTBEAT_PERIOD.toSeconds(), HEARTBEAT_PERIOD.toSeconds(), TimeUnit.SECONDS)
+        }
 
     /**
      * A new stream of the session: the seat map is its first event, and only then the stream joins its session.
@@ -46,11 +48,15 @@ class SeatStreamBroadcaster(private val maps: SeatMapService) {
         synchronized(streams) {
             val map = maps.seatMap(session)
             emitter.send(
-                SseEmitter.event().id(map.version.toString()).name("snapshot").data(map.toDto(), MediaType.APPLICATION_JSON)
+                SseEmitter
+                    .event()
+                    .id(map.version.toString())
+                    .name("snapshot")
+                    .data(map.toDto(), MediaType.APPLICATION_JSON),
             )
             streams.add(emitter)
         }
-        emitter.onCompletion { streams.remove(emitter) }     // also after a timeout or a network error
+        emitter.onCompletion { streams.remove(emitter) } // also after a timeout or a network error
         return emitter
     }
 
@@ -61,7 +67,12 @@ class SeatStreamBroadcaster(private val maps: SeatMapService) {
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     fun onSeatChanged(event: SeatChanged) {
         val streams = emitters[event.id.session] ?: return
-        val change = SseEmitter.event().id(event.version.toString()).name("seat").data(event.toDto(), MediaType.APPLICATION_JSON)
+        val change =
+            SseEmitter
+                .event()
+                .id(event.version.toString())
+                .name("seat")
+                .data(event.toDto(), MediaType.APPLICATION_JSON)
         sendToAll(streams, change)
     }
 
@@ -70,7 +81,10 @@ class SeatStreamBroadcaster(private val maps: SeatMapService) {
     }
 
     /** Sends the event to every stream of a session, under its lock; a stream whose client went away is forgotten. */
-    private fun sendToAll(streams: MutableList<SseEmitter>, event: SseEmitter.SseEventBuilder) {
+    private fun sendToAll(
+        streams: MutableList<SseEmitter>,
+        event: SseEmitter.SseEventBuilder,
+    ) {
         synchronized(streams) {
             for (emitter in streams) {
                 try {

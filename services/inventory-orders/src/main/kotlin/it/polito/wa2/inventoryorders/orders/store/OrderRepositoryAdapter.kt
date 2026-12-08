@@ -26,11 +26,14 @@ class OrderRepositoryAdapter(
     private val keys: IdempotencyKeyJpaRepository,
     private val em: EntityManager,
 ) : OrderRepository {
-
-    override fun findByIdempotencyKey(customer: CustomerId, key: IdempotencyKey): KeyedOrder? {
+    override fun findByIdempotencyKey(
+        customer: CustomerId,
+        key: IdempotencyKey,
+    ): KeyedOrder? {
         val saved = keys.findByIdOrNull(IdempotencyKeyId(customer.value, key.value)) ?: return null
-        val order = findById(OrderId(saved.orderId))
-            ?: error("order ${saved.orderId} of an Idempotency-Key not found")   // the foreign key forbids it
+        val order =
+            findById(OrderId(saved.orderId))
+                ?: error("order ${saved.orderId} of an Idempotency-Key not found") // the foreign key forbids it
         return KeyedOrder(RequestHash(saved.requestHash), order)
     }
 
@@ -39,9 +42,15 @@ class OrderRepositoryAdapter(
         return order.toOrder(items.findByOrderIds(listOf(id.value)))
     }
 
-    override fun create(draft: OrderDraft, key: IdempotencyKey, requestHash: RequestHash, keyExpiresAt: Instant): Order {
-        val event = em.find(EventEntity::class.java, draft.session.eventId.value)
-            ?: error("event ${draft.session.eventId} not found")
+    override fun create(
+        draft: OrderDraft,
+        key: IdempotencyKey,
+        requestHash: RequestHash,
+        keyExpiresAt: Instant,
+    ): Order {
+        val event =
+            em.find(EventEntity::class.java, draft.session.eventId.value)
+                ?: error("event ${draft.session.eventId} not found")
         val order = draft.toEntity(event.currency)
         em.persist(order) // the INSERT runs now and sets the id
         val orderId = order.requireId()
@@ -54,17 +63,24 @@ class OrderRepositoryAdapter(
                 orderId = orderId,
                 requestHash = requestHash.value,
                 expiresAt = keyExpiresAt,
-            )
+            ),
         )
         return order.toOrder(rows)
     }
 
-    override fun page(customer: CustomerId, after: OrderCursor?, maxRows: MaxRows): List<Order> {
+    override fun page(
+        customer: CustomerId,
+        after: OrderCursor?,
+        maxRows: MaxRows,
+    ): List<Order> {
         val limit = Limit.of(maxRows.value)
         val rows =
-            if (after == null) orders.firstPage(customer.value, limit)
-            else orders.pageAfter(customer.value, after.orderedAt, after.id.value, limit)
-        if (rows.isEmpty()) return emptyList()  // no orders: no query for the items
+            if (after == null) {
+                orders.firstPage(customer.value, limit)
+            } else {
+                orders.pageAfter(customer.value, after.orderedAt, after.id.value, limit)
+            }
+        if (rows.isEmpty()) return emptyList() // no orders: no query for the items
         val itemsByOrder = items.findByOrderIds(rows.map { it.requireId() }).groupBy { it.id.orderId }
         return rows.map { it.toOrder(itemsByOrder[it.requireId()].orEmpty()) }
     }
@@ -73,7 +89,11 @@ class OrderRepositoryAdapter(
      * Changes the managed entity: dirty checking writes it at the commit. The order was read in the same
      * transaction, so findByIdOrNull finds it in the persistence context, without a query.
      */
-    override fun markCancelled(id: OrderId, cancelledAt: Instant, reason: CancellationReason) {
+    override fun markCancelled(
+        id: OrderId,
+        cancelledAt: Instant,
+        reason: CancellationReason,
+    ) {
         val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
         order.status = "CANCELLED"
         order.cancelledAt = cancelledAt
@@ -82,17 +102,17 @@ class OrderRepositoryAdapter(
 
     /** starts_at is the local time of the venue: AT TIME ZONE turns it into an instant, as for the sales of the seats. */
     override fun sessionStartsAt(session: SessionRef): Instant? =
-        em.createNativeQuery(
-            """
+        em
+            .createNativeQuery(
+                """
             SELECT s.starts_at AT TIME ZONE v.time_zone
             FROM session s
             JOIN event e ON e.id = s.event_id
             JOIN venue v ON v.id = e.venue_id
             WHERE s.event_id = :eventId AND s.id = :sessionId
             """,
-            Instant::class.java,
-        )
-            .setParameter("eventId", session.eventId.value)
+                Instant::class.java,
+            ).setParameter("eventId", session.eventId.value)
             .setParameter("sessionId", session.sessionId.value)
             .resultList
             .firstOrNull() as Instant?

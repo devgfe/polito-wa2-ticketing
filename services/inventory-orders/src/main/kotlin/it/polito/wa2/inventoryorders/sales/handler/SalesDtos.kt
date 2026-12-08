@@ -17,15 +17,21 @@ fun String.toOrganizerId(name: String) = field(name) { OrganizerId(UUID.fromStri
 
 // ---- PriceTierSales: schema PriceTierSales, only in the responses ----
 
-data class PriceTierSalesResponse(val priceTierId: String, val onSale: Int, val sold: Int, val total: MoneyDto)
+data class PriceTierSalesResponse(
+    val priceTierId: String,
+    val onSale: Int,
+    val sold: Int,
+    val total: MoneyDto,
+)
 
 /** The total is in the currency of the event. */
-fun PriceTierSales.toDto(currency: CurrencyCode) = PriceTierSalesResponse(
-    priceTierId = priceTierId.toDto(),
-    onSale = onSale,
-    sold = sold,
-    total = Money(total, currency).toDto(),
-)
+fun PriceTierSales.toDto(currency: CurrencyCode) =
+    PriceTierSalesResponse(
+        priceTierId = priceTierId.toDto(),
+        onSale = onSale,
+        sold = sold,
+        total = Money(total, currency).toDto(),
+    )
 
 // ---- SessionSales: schema SessionSales, only in the responses ----
 
@@ -37,19 +43,25 @@ data class SessionSalesResponse(
 )
 
 /** The amounts are in the currency of the event. */
-fun SessionSales.toDto(currency: CurrencyCode) = SessionSalesResponse(
-    sessionId = sessionId.toDto(),
-    sold = sold,
-    total = Money(total, currency).toDto(),
-    priceTiers = priceTiers.map { it.toDto(currency) },
-)
+fun SessionSales.toDto(currency: CurrencyCode) =
+    SessionSalesResponse(
+        sessionId = sessionId.toDto(),
+        sold = sold,
+        total = Money(total, currency).toDto(),
+        priceTiers = priceTiers.map { it.toDto(currency) },
+    )
 
 // ---- EventSales: schema EventSales, only in the responses ----
 
-data class EventSalesResponse(val sold: Int, val total: MoneyDto, val sessions: List<SessionSalesResponse>)
-
-fun EventSales.toDto() = EventSalesResponse(
-    sold = sold,
-    total = total.toDto(),
-    sessions = sessions.map { it.toDto(currency) },
+data class EventSalesResponse(
+    val sold: Int,
+    val total: MoneyDto,
+    val sessions: List<SessionSalesResponse>,
 )
+
+fun EventSales.toDto() =
+    EventSalesResponse(
+        sold = sold,
+        total = total.toDto(),
+        sessions = sessions.map { it.toDto(currency) },
+    )

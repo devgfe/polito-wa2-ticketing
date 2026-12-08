@@ -1,0 +1,21 @@
+{
+  "name": "e2e",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "generate": "npm run generate:catalogue && npm run generate:inventory-orders && npm run generate:payments && npm run generate:ticketing",
+    "generate:catalogue": "openapi-typescript ../services/catalogue/openapi.yaml -o src/contracts/catalogue.d.ts",
+    "generate:inventory-orders": "openapi-typescript ../services/inventory-orders/openapi.yaml -o src/contracts/inventory-orders.d.ts",
+    "generate:payments": "openapi-typescript ../services/payments/openapi.yaml -o src/contracts/payments.d.ts",
+    "generate:ticketing": "openapi-typescript ../services/ticketing/openapi.yaml -o src/contracts/ticketing.d.ts",
+    "check": "tsc",
+    "e2e": "playwright test"
+  },
+  "devDependencies": {
+    "@playwright/test": "^1.65.2",
+    "@types/node": "^24.19.2",
+    "openapi-fetch": "^0.17.0",
+    "openapi-typescript": "^7.13.0",
+    "typescript": "^5.9.3"
+  }
+}

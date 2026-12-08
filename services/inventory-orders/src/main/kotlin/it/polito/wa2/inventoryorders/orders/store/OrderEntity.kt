@@ -4,12 +4,12 @@ import it.polito.wa2.inventoryorders.common.domain.Cents
 import it.polito.wa2.inventoryorders.common.domain.CurrencyCode
 import it.polito.wa2.inventoryorders.common.domain.CustomerId
 import it.polito.wa2.inventoryorders.common.domain.EventId
-import it.polito.wa2.inventoryorders.common.domain.SeatRef
-import it.polito.wa2.inventoryorders.common.domain.SessionId
-import it.polito.wa2.inventoryorders.common.domain.SessionRef
-import it.polito.wa2.inventoryorders.common.domain.SectorId
 import it.polito.wa2.inventoryorders.common.domain.Row
 import it.polito.wa2.inventoryorders.common.domain.SeatNumber
+import it.polito.wa2.inventoryorders.common.domain.SeatRef
+import it.polito.wa2.inventoryorders.common.domain.SectorId
+import it.polito.wa2.inventoryorders.common.domain.SessionId
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
 import it.polito.wa2.inventoryorders.orders.domain.CancellationReason
 import it.polito.wa2.inventoryorders.orders.domain.Email
 import it.polito.wa2.inventoryorders.orders.domain.FailureReason
@@ -30,9 +30,9 @@ import jakarta.persistence.Table
 import org.hibernate.annotations.Immutable
 import org.hibernate.annotations.JdbcTypeCode
 import org.hibernate.type.SqlTypes
+import java.net.URI
 import java.time.Instant
 import java.util.UUID
-import java.net.URI
 
 /** The columns of event that the orders need. A read-only copy: never written here. */
 @Entity
@@ -48,6 +48,7 @@ class EventEntity(
     val currency: String,
 ) {
     override fun equals(other: Any?) = other is EventEntity && id == other.id
+
     override fun hashCode() = id.hashCode()
 }
 
@@ -60,7 +61,7 @@ class EventEntity(
 class OrderEntity(
     @Id
     @GeneratedValue(strategy = GenerationType.IDENTITY)
-    var id: Long? = null,                       // null until the INSERT
+    var id: Long? = null, // null until the INSERT
     @Column(name = "event_id")
     val eventId: Long,
     @Column(name = "session_id")
@@ -90,6 +91,7 @@ class OrderEntity(
 ) {
     // Equal only when both have the same id; the hash cannot use the id, which is null before the INSERT
     override fun equals(other: Any?) = other is OrderEntity && id != null && id == other.id
+
     override fun hashCode() = OrderEntity::class.hashCode()
 }
 
@@ -123,6 +125,7 @@ class OrderItemEntity(
     val price: Long,
 ) {
     override fun equals(other: Any?) = other is OrderItemEntity && id == other.id
+
     override fun hashCode() = id.hashCode()
 }
 
@@ -148,28 +151,40 @@ class IdempotencyKeyEntity(
     val expiresAt: Instant,
 ) {
     override fun equals(other: Any?) = other is IdempotencyKeyEntity && id == other.id
+
     override fun hashCode() = id.hashCode()
 }
 
 // ---- Domain types → rows ----
 
 /** A new order is saved as PENDING, in the currency of its event. */
-internal fun OrderDraft.toEntity(currency: String) = OrderEntity(
-    eventId = session.eventId.value,
-    sessionId = session.sessionId.value,
-    customerId = customer.value,
-    customerEmail = customerEmail.value,
-    currency = currency,
-    orderedAt = orderedAt,
-    status = "PENDING",
-)
+internal fun OrderDraft.toEntity(currency: String) =
+    OrderEntity(
+        eventId = session.eventId.value,
+        sessionId = session.sessionId.value,
+        customerId = customer.value,
+        customerEmail = customerEmail.value,
+        currency = currency,
+        orderedAt = orderedAt,
+        status = "PENDING",
+    )
 
 /** The venue is not in the domain: it comes from the event. */
-internal fun OrderItem.toEntity(orderId: Long, session: SessionRef, venueId: Long) = OrderItemEntity(
-    id = OrderItemId(
-        orderId, session.eventId.value, session.sessionId.value, venueId,
-        seat.sectorId.value, seat.row.value, seat.number.value,
-    ),
+internal fun OrderItem.toEntity(
+    orderId: Long,
+    session: SessionRef,
+    venueId: Long,
+) = OrderItemEntity(
+    id =
+        OrderItemId(
+            orderId,
+            session.eventId.value,
+            session.sessionId.value,
+            venueId,
+            seat.sectorId.value,
+            seat.row.value,
+            seat.number.value,
+        ),
     holderFirstName = holder.firstName,
     holderLastName = holder.lastName,
     price = price.value,
@@ -180,38 +195,45 @@ internal fun OrderItem.toEntity(orderId: Long, session: SessionRef, venueId: Lon
 /** A saved or loaded order always has an id. */
 internal fun OrderEntity.requireId(): Long = checkNotNull(id) { "order without id: not saved yet" }
 
-internal fun OrderEntity.toOrder(itemRows: List<OrderItemEntity>) = Order(
-    id = OrderId(requireId()),
-    session = SessionRef(EventId(eventId), SessionId(sessionId)),
-    customer = CustomerId(customerId),
-    customerEmail = Email(customerEmail),
-    currency = CurrencyCode(currency),
-    orderedAt = orderedAt,
-    items = itemRows.map { it.toOrderItem() }.sortedBy { it.seat },
-    state = toOrderState(),
-)
+internal fun OrderEntity.toOrder(itemRows: List<OrderItemEntity>) =
+    Order(
+        id = OrderId(requireId()),
+        session = SessionRef(EventId(eventId), SessionId(sessionId)),
+        customer = CustomerId(customerId),
+        customerEmail = Email(customerEmail),
+        currency = CurrencyCode(currency),
+        orderedAt = orderedAt,
+        items = itemRows.map { it.toOrderItem() }.sortedBy { it.seat },
+        state = toOrderState(),
+    )
 
 /** The CHECKs of the table allow only these four statuses, each with its columns. */
-internal fun OrderEntity.toOrderState(): OrderState = when (status) {
-    "PENDING" -> OrderState.Pending(paymentUrl?.let { URI.create(it) })
-    "PAID" -> OrderState.Paid(column(paidAt, "paid_at"))
-    "FAILED" -> OrderState.Failed(
-        column(failedAt, "failed_at"),
-        FailureReason.valueOf(column(failureReason, "failure_reason")),
-    )
-    "CANCELLED" -> OrderState.Cancelled(
-        column(cancelledAt, "cancelled_at"),
-        CancellationReason(column(cancellationReason, "cancellation_reason")),
-    )
-    else -> error("unknown order status: $status")
-}
+internal fun OrderEntity.toOrderState(): OrderState =
+    when (status) {
+        "PENDING" -> OrderState.Pending(paymentUrl?.let { URI.create(it) })
+        "PAID" -> OrderState.Paid(column(paidAt, "paid_at"))
+        "FAILED" ->
+            OrderState.Failed(
+                column(failedAt, "failed_at"),
+                FailureReason.valueOf(column(failureReason, "failure_reason")),
+            )
+        "CANCELLED" ->
+            OrderState.Cancelled(
+                column(cancelledAt, "cancelled_at"),
+                CancellationReason(column(cancellationReason, "cancellation_reason")),
+            )
+        else -> error("unknown order status: $status")
+    }
 
-internal fun OrderItemEntity.toOrderItem() = OrderItem(
-    seat = SeatRef(SectorId(id.sectorId), Row(id.row), SeatNumber(id.number)),
-    holder = Holder(holderFirstName, holderLastName),
-    price = Cents(price),
-)
+internal fun OrderItemEntity.toOrderItem() =
+    OrderItem(
+        seat = SeatRef(SectorId(id.sectorId), Row(id.row), SeatNumber(id.number)),
+        holder = Holder(holderFirstName, holderLastName),
+        price = Cents(price),
+    )
 
 /** A column that the CHECKs of the table guarantee for the current status. */
-private fun <T : Any> OrderEntity.column(value: T?, name: String): T =
-    checkNotNull(value) { "order $id is $status without $name" }
+private fun <T : Any> OrderEntity.column(
+    value: T?,
+    name: String,
+): T = checkNotNull(value) { "order $id is $status without $name" }

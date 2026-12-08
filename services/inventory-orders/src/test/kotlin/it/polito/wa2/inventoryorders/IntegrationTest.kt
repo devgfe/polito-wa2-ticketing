@@ -1,5 +1,6 @@
 package it.polito.wa2.inventoryorders
 
+import org.junit.jupiter.api.Tag
 import org.springframework.beans.factory.annotation.Autowired
 import org.springframework.boot.test.context.SpringBootTest
 import org.springframework.boot.test.context.TestConfiguration
@@ -20,8 +21,8 @@ import org.testcontainers.postgresql.PostgreSQLContainer
 @SpringBootTest(webEnvironment = SpringBootTest.WebEnvironment.RANDOM_PORT)
 @Import(IntegrationTest.Database::class)
 @Sql("/test-data.sql")
+@Tag("integration")
 abstract class IntegrationTest {
-
     // ---- The service under test ----
 
     @LocalServerPort

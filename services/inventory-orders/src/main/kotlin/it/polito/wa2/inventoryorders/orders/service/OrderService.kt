@@ -26,11 +26,19 @@ import java.time.Instant
 import java.util.HexFormat
 
 /** Where a page of orders starts: after this order, in the list sorted newest first. */
-data class OrderCursor(val orderedAt: Instant, val id: OrderId)
+data class OrderCursor(
+    val orderedAt: Instant,
+    val id: OrderId,
+)
 
 /** How many orders a page has. */
-data class PageLimit(val value: Int) {
-    init { require(value in 1..MAX) { "a page has 1 to $MAX orders" } }
+data class PageLimit(
+    val value: Int,
+) {
+    init {
+        require(value in 1..MAX) { "a page has 1 to $MAX orders" }
+    }
+
     override fun toString() = value.toString()
 
     companion object {
@@ -40,17 +48,24 @@ data class PageLimit(val value: Int) {
 }
 
 /** A page of orders, and the cursor of the next page (null on the last one). */
-data class OrderPage(val orders: List<Order>, val next: OrderCursor?)
+data class OrderPage(
+    val orders: List<Order>,
+    val next: OrderCursor?,
+)
 
 /** Result of cancelOrder: in both cases the order is now CANCELLED. */
 sealed interface CancelOrderResult {
     val order: Order
 
     /** Cancelled now: 201. */
-    data class Cancelled(override val order: Order) : CancelOrderResult
+    data class Cancelled(
+        override val order: Order,
+    ) : CancelOrderResult
 
     /** Already cancelled by an earlier request: 200, with the order as it was saved. */
-    data class AlreadyCancelled(override val order: Order) : CancelOrderResult
+    data class AlreadyCancelled(
+        override val order: Order,
+    ) : CancelOrderResult
 }
 
 /**
@@ -65,10 +80,13 @@ class OrderService(
     private val clock: Clock,
     private val props: OrdersProperties,
 ) {
-
     /** A new PENDING order with seats held by the customer, or the order already created with this key. */
     @Transactional
-    fun createOrder(customer: CustomerId, key: IdempotencyKey, input: NewOrder): Order {
+    fun createOrder(
+        customer: CustomerId,
+        key: IdempotencyKey,
+        input: NewOrder,
+    ): Order {
         // 1. One request of this customer at a time: a parallel retry with the same key
         //    waits here, then finds the order saved by the first one (ADR-0005)
         customerLock.lock(customer)
@@ -87,22 +105,25 @@ class OrderService(
         //    A seat not held by the customer (free, expired, taken, ordered or sold) gives 409;
         //    the rollback brings the seats already changed back to HELD.
         val now = clock.instant()
-        val items = input.items
-            .sortedBy { it.seat }       // seats are always locked in the same order
-            .map { item ->
-                val price = seats.markOrdered(SessionSeatId(input.session, item.seat), customer, now)
-                    ?: throw SeatNotHeld(item.seat)
-                OrderItem(item.seat, item.holder, price)
-            }
+        val items =
+            input.items
+                .sortedBy { it.seat } // seats are always locked in the same order
+                .map { item ->
+                    val price =
+                        seats.markOrdered(SessionSeatId(input.session, item.seat), customer, now)
+                            ?: throw SeatNotHeld(item.seat)
+                    OrderItem(item.seat, item.holder, price)
+                }
 
         // 4. Save order and key, valid for idempotencyKeyTtl from now
-        val draft = OrderDraft(
-            session = input.session,
-            customer = customer,
-            customerEmail = input.customerEmail,
-            orderedAt = now,
-            items = items,
-        )
+        val draft =
+            OrderDraft(
+                session = input.session,
+                customer = customer,
+                customerEmail = input.customerEmail,
+                orderedAt = now,
+                items = items,
+            )
         val order = orders.create(draft, key, requestHash, now.plus(props.idempotencyKeyTtl))
 
         // TODO(saga): call createPayment outside this transaction and store the PayPal link (ADR-0004, ADR-0005)
@@ -111,13 +132,19 @@ class OrderService(
 
     /** An order of the customer; 404 also when it belongs to another customer, so that its existence is hidden. */
     @Transactional(readOnly = true)
-    fun getOrder(customer: CustomerId, id: OrderId): Order =
-        orders.findById(id)?.takeIf { it.customer == customer } ?: throw NotFound("order $id")
+    fun getOrder(
+        customer: CustomerId,
+        id: OrderId,
+    ): Order = orders.findById(id)?.takeIf { it.customer == customer } ?: throw NotFound("order $id")
 
     /** The orders of the customer, newest first, one page at a time. */
     @Transactional(readOnly = true)
-    fun listOrders(customer: CustomerId, after: OrderCursor?, limit: PageLimit): OrderPage {
-        val rows = orders.page(customer, after, MaxRows(limit.value + 1))     // one more: is there a next page?
+    fun listOrders(
+        customer: CustomerId,
+        after: OrderCursor?,
+        limit: PageLimit,
+    ): OrderPage {
+        val rows = orders.page(customer, after, MaxRows(limit.value + 1)) // one more: is there a next page?
         val page = rows.take(limit.value)
         val next = if (rows.size > limit.value) OrderCursor(page.last().orderedAt, page.last().id) else null
         return OrderPage(page, next)
@@ -125,7 +152,11 @@ class OrderService(
 
     /** Cancels a paid order of the customer within the refund window, and frees its seats (ADR-0005). */
     @Transactional
-    fun cancelOrder(customer: CustomerId, id: OrderId, reason: CancellationReason): CancelOrderResult {
+    fun cancelOrder(
+        customer: CustomerId,
+        id: OrderId,
+        reason: CancellationReason,
+    ): CancelOrderResult {
         // 1. One request of this customer at a time: two cancellations of the same order run one after the other
         customerLock.lock(customer)
         val now = clock.instant()
@@ -161,18 +192,31 @@ class OrderService(
      * Each field is preceded by its length, so two different requests never give the same text.
      */
     private fun requestHash(input: NewOrder): RequestHash {
-        val fields = buildList {
-            add(input.session.eventId.value.toString())
-            add(input.session.sessionId.value.toString())
-            add(input.customerEmail.value)
-            input.items.forEach {
-                add(it.seat.sectorId.value.toString())
-                add(it.seat.row.value)
-                add(it.seat.number.value.toString())
-                add(it.holder.firstName)
-                add(it.holder.lastName)
+        val fields =
+            buildList {
+                add(
+                    input.session.eventId.value
+                        .toString(),
+                )
+                add(
+                    input.session.sessionId.value
+                        .toString(),
+                )
+                add(input.customerEmail.value)
+                input.items.forEach {
+                    add(
+                        it.seat.sectorId.value
+                            .toString(),
+                    )
+                    add(it.seat.row.value)
+                    add(
+                        it.seat.number.value
+                            .toString(),
+                    )
+                    add(it.holder.firstName)
+                    add(it.holder.lastName)
+                }
             }
-        }
         val text = fields.joinToString("") { "${it.length}:$it" }
         val digest = MessageDigest.getInstance("SHA-256").digest(text.toByteArray(Charsets.UTF_8))
         return RequestHash(HexFormat.of().formatHex(digest))

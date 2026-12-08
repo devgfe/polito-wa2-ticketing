@@ -17,31 +17,35 @@ import java.util.UUID
 
 /** Adapter of SalesRepository on PostgreSQL, in SQL. */
 @Repository
-class JdbcSalesRepository(private val jdbc: JdbcClient) : SalesRepository {
-
-    override fun findEvent(event: EventId): EventInfo? = jdbc.sql(
-        """
+class JdbcSalesRepository(
+    private val jdbc: JdbcClient,
+) : SalesRepository {
+    override fun findEvent(event: EventId): EventInfo? =
+        jdbc
+            .sql(
+                """
         SELECT organizer_id, currency
         FROM event
         WHERE id = :eventId
-        """
-    )
-        .param("eventId", event.value)
-        .query { rs, _ ->
-            EventInfo(
-                organizer = OrganizerId(rs.getObject("organizer_id", UUID::class.java)),
-                currency = CurrencyCode(rs.getString("currency")),
-            )
-        }
-        .optional().orElse(null)
+        """,
+            ).param("eventId", event.value)
+            .query { rs, _ ->
+                EventInfo(
+                    organizer = OrganizerId(rs.getObject("organizer_id", UUID::class.java)),
+                    currency = CurrencyCode(rs.getString("currency")),
+                )
+            }.optional()
+            .orElse(null)
 
     /**
      * One query, so every count comes from the same instant: one row per price tier.
      * Sold seats and total come from the items of the PAID orders: the total is what the customers paid,
      * even if the price of the tier changed later. A seat is in at most one PAID order.
      */
-    override fun sessionSales(event: EventId): List<SessionSales> = jdbc.sql(
-        """
+    override fun sessionSales(event: EventId): List<SessionSales> =
+        jdbc
+            .sql(
+                """
         SELECT pt.session_id, pt.id AS price_tier_id,
                count(ss.number) AS on_sale,
                count(oi.order_id) AS sold,
@@ -55,20 +59,20 @@ class JdbcSalesRepository(private val jdbc: JdbcClient) : SalesRepository {
         WHERE pt.event_id = :eventId
         GROUP BY pt.session_id, pt.id
         ORDER BY pt.session_id, pt.id
-        """
-    )
-        .param("eventId", event.value)
-        .query { rs, _ -> SessionId(rs.getLong("session_id")) to rs.toPriceTierSales() }
-        .list()
-        .groupBy({ it.first }, { it.second })          // keeps the order of the rows
-        .map { (session, tiers) -> SessionSales(session, tiers) }
+        """,
+            ).param("eventId", event.value)
+            .query { rs, _ -> SessionId(rs.getLong("session_id")) to rs.toPriceTierSales() }
+            .list()
+            .groupBy({ it.first }, { it.second }) // keeps the order of the rows
+            .map { (session, tiers) -> SessionSales(session, tiers) }
 }
 
 // ---- Rows → domain types ----
 
-private fun ResultSet.toPriceTierSales() = PriceTierSales(
-    priceTierId = PriceTierId(getLong("price_tier_id")),
-    onSale = getInt("on_sale"),
-    sold = getInt("sold"),
-    total = Cents(getLong("total")),
-)
+private fun ResultSet.toPriceTierSales() =
+    PriceTierSales(
+        priceTierId = PriceTierId(getLong("price_tier_id")),
+        onSale = getInt("on_sale"),
+        sold = getInt("sold"),
+        total = Cents(getLong("total")),
+    )

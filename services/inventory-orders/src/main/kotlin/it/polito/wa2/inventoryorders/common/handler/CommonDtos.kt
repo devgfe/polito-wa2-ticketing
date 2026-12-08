@@ -7,11 +7,11 @@ import it.polito.wa2.inventoryorders.common.domain.EventId
 import it.polito.wa2.inventoryorders.common.domain.Money
 import it.polito.wa2.inventoryorders.common.domain.PriceTierId
 import it.polito.wa2.inventoryorders.common.domain.Row
+import it.polito.wa2.inventoryorders.common.domain.SeatNumber
 import it.polito.wa2.inventoryorders.common.domain.SeatRef
+import it.polito.wa2.inventoryorders.common.domain.SectorId
 import it.polito.wa2.inventoryorders.common.domain.SessionId
 import it.polito.wa2.inventoryorders.common.domain.SessionRef
-import it.polito.wa2.inventoryorders.common.domain.SectorId
-import it.polito.wa2.inventoryorders.common.domain.SeatNumber
 import it.polito.wa2.inventoryorders.errors.FieldViolation
 import it.polito.wa2.inventoryorders.errors.ValidationFailed
 import java.math.BigDecimal
@@ -22,7 +22,10 @@ import java.util.UUID
  * The type decides: if its constructor refuses the value, the request gets a 422 on that field.
  * Every conversion of a request value calls it with the name given by its caller, the one that knows where the value is.
  */
-fun <T> field(name: String, build: () -> T): T =
+fun <T> field(
+    name: String,
+    build: () -> T,
+): T =
     try {
         build()
     } catch (ex: IllegalArgumentException) {
@@ -45,11 +48,13 @@ fun SessionId.toDto() = value.toString()
 
 // ---- SessionRef: an object in the body ----
 
-data class SessionRefDto(val eventId: String, val sessionId: String)
+data class SessionRefDto(
+    val eventId: String,
+    val sessionId: String,
+)
 
 /** Names each field inside the object, such as session.eventId. */
-fun SessionRefDto.toSessionRef(name: String) =
-    SessionRef(eventId.toEventId("$name.eventId"), sessionId.toSessionId("$name.sessionId"))
+fun SessionRefDto.toSessionRef(name: String) = SessionRef(eventId.toEventId("$name.eventId"), sessionId.toSessionId("$name.sessionId"))
 
 fun SessionRef.toDto() = SessionRefDto(eventId = eventId.toDto(), sessionId = sessionId.toDto())
 
@@ -69,7 +74,11 @@ fun SeatNumber.toDto() = value
 
 // ---- SeatRef: an object in the body ----
 
-data class SeatRefDto(val sectorId: String, val row: String, val number: Int)
+data class SeatRefDto(
+    val sectorId: String,
+    val row: String,
+    val number: Int,
+)
 
 /** Names each field inside the object, such as items[0].seat.row. */
 fun SeatRefDto.toSeatRef(name: String) =
@@ -93,6 +102,9 @@ fun CurrencyCode.toDto() = value
 // ---- Money: only in the responses ----
 
 /** An amount in the responses: a decimal string and its currency (ADR-0005). */
-data class MoneyDto(val amount: String, val currency: String)
+data class MoneyDto(
+    val amount: String,
+    val currency: String,
+)
 
 fun Money.toDto() = MoneyDto(amount = cents.toDto(), currency = currency.toDto())

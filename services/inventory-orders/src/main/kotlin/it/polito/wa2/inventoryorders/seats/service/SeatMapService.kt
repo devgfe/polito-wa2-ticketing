@@ -14,11 +14,9 @@ class SeatMapService(
     private val seats: SessionSeatRepository,
     private val clock: Clock,
 ) {
-    
     /** The version of the seat map of the session, to answer If-None-Match without reading its seats; 404 if the session does not exist. */
     @Transactional(readOnly = true)
-    fun version(session: SessionRef): SeatMapVersion =
-        seats.versionOf(session) ?: throw NotFound("$session")
+    fun version(session: SessionRef): SeatMapVersion = seats.versionOf(session) ?: throw NotFound("$session")
 
     /**
      * The seat map of the session; 404 if the session does not exist.

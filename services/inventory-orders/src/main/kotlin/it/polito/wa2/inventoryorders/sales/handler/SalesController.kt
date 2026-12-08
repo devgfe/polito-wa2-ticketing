@@ -13,8 +13,9 @@ import org.springframework.web.bind.annotation.RestController
 
 @RestController
 @RequestMapping("/api/v1/events/{eventId}/sales")
-class SalesController(private val sales: SalesService) {
-
+class SalesController(
+    private val sales: SalesService,
+) {
     /** getEventSales: only the organizer of the event can read them. */
     @GetMapping
     fun get(
@@ -22,7 +23,8 @@ class SalesController(private val sales: SalesService) {
         @RequestHeader(name = USER_HEADER) organizer: String,
     ): ResponseEntity<EventSalesResponse> {
         val result = sales.getEventSales(eventId.toEventId("eventId"), organizer.toOrganizerId(USER_HEADER))
-        return ResponseEntity.ok()
+        return ResponseEntity
+            .ok()
             .cacheControl(CacheControl.noStore())
             .body(result.toDto())
     }

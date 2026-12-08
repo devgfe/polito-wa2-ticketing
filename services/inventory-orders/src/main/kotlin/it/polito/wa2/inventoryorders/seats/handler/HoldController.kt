@@ -1,15 +1,15 @@
 package it.polito.wa2.inventoryorders.seats.handler
 
+import it.polito.wa2.inventoryorders.common.domain.SeatRef
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
 import it.polito.wa2.inventoryorders.common.handler.USER_HEADER
 import it.polito.wa2.inventoryorders.common.handler.toCustomerId
 import it.polito.wa2.inventoryorders.common.handler.toEventId
-import it.polito.wa2.inventoryorders.common.handler.toSessionId
-import it.polito.wa2.inventoryorders.common.handler.toSectorId
 import it.polito.wa2.inventoryorders.common.handler.toRow
 import it.polito.wa2.inventoryorders.common.handler.toSeatNumber
-import it.polito.wa2.inventoryorders.common.domain.SessionRef
-import it.polito.wa2.inventoryorders.common.domain.SeatRef
-import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
+import it.polito.wa2.inventoryorders.common.handler.toSectorId
+import it.polito.wa2.inventoryorders.common.handler.toSessionId
 import it.polito.wa2.inventoryorders.seats.domain.HoldToken
 import it.polito.wa2.inventoryorders.seats.service.HoldService
 import it.polito.wa2.inventoryorders.seats.service.PlaceHoldResult
@@ -30,8 +30,9 @@ private const val HOLD_PATH = "/events/{eventId}/sessions/{sessionId}/seats/{sec
 
 @RestController
 @RequestMapping("/api/v1")
-class HoldController(private val holds: HoldService) {
-
+class HoldController(
+    private val holds: HoldService,
+) {
     /** holdSeat: 201 if held now, 200 if the caller already held it (ADR-0006). */
     @PostMapping(HOLD_PATH)
     fun hold(
@@ -44,10 +45,11 @@ class HoldController(private val holds: HoldService) {
     ): ResponseEntity<HoldResponse> {
         val id = sessionSeatId(eventId, sessionId, sectorId, row, number)
         val result = holds.placeHold(id, customerId(customer))
-        val response = when (result) {
-            is PlaceHoldResult.Placed -> ResponseEntity.created(holdUri(id))
-            is PlaceHoldResult.AlreadyHeld -> ResponseEntity.ok()
-        }
+        val response =
+            when (result) {
+                is PlaceHoldResult.Placed -> ResponseEntity.created(holdUri(id))
+                is PlaceHoldResult.AlreadyHeld -> ResponseEntity.ok()
+            }
         val body = result.seat.toDto()
         return response
             .cacheControl(CacheControl.noStore())
@@ -66,7 +68,8 @@ class HoldController(private val holds: HoldService) {
         @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<HoldResponse> {
         val body = holds.getHold(sessionSeatId(eventId, sessionId, sectorId, row, number), customerId(customer)).toDto()
-        return ResponseEntity.ok()
+        return ResponseEntity
+            .ok()
             .cacheControl(CacheControl.noStore())
             .eTag(HoldToken(body.token).toETag())
             .body(body)
@@ -94,27 +97,36 @@ class HoldController(private val holds: HoldService) {
     fun list(
         @RequestHeader(name = USER_HEADER) customer: String,
     ): ResponseEntity<HoldListResponse> =
-        ResponseEntity.ok()
+        ResponseEntity
+            .ok()
             .cacheControl(CacheControl.noStore())
             .body(holds.listHolds(customerId(customer)).toDto())
 
     /** The seat of the path, as domain types. */
-    private fun sessionSeatId(eventId: String, sessionId: String, sectorId: String, row: String, number: Int) =
-        SessionSeatId(
-            SessionRef(eventId.toEventId("eventId"), sessionId.toSessionId("sessionId")),
-            SeatRef(sectorId.toSectorId("sectorId"), row.toRow("row"), number.toSeatNumber("number")),
-        )
+    private fun sessionSeatId(
+        eventId: String,
+        sessionId: String,
+        sectorId: String,
+        row: String,
+        number: Int,
+    ) = SessionSeatId(
+        SessionRef(eventId.toEventId("eventId"), sessionId.toSessionId("sessionId")),
+        SeatRef(sectorId.toSectorId("sectorId"), row.toRow("row"), number.toSeatNumber("number")),
+    )
 
     /** The user of the header, as a customer. */
     private fun customerId(customer: String) = customer.toCustomerId(USER_HEADER)
 
     /** Location of a new hold: the URI of the hold itself, as seen through the gateway. */
     private fun holdUri(id: SessionSeatId): URI =
-        UriComponentsBuilder.fromPath("/api/v1$HOLD_PATH")
+        UriComponentsBuilder
+            .fromPath("/api/v1$HOLD_PATH")
             .encode()
             .buildAndExpand(
-                id.session.eventId.value, id.session.sessionId.value,
-                id.seat.sectorId.value, id.seat.row.value, id.seat.number.value,
-            )
-            .toUri()
+                id.session.eventId.value,
+                id.session.sessionId.value,
+                id.seat.sectorId.value,
+                id.seat.row.value,
+                id.seat.number.value,
+            ).toUri()
 }

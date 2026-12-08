@@ -1,8 +1,8 @@
 package it.polito.wa2.inventoryorders.config
 
 import jakarta.validation.constraints.NotBlank
-import org.springframework.boot.context.properties.ConfigurationProperties
 import org.hibernate.validator.constraints.time.DurationMin
+import org.springframework.boot.context.properties.ConfigurationProperties
 import org.springframework.validation.annotation.Validated
 import java.time.Duration
 

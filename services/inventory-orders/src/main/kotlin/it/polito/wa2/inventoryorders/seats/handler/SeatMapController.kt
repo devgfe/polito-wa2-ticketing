@@ -20,7 +20,6 @@ class SeatMapController(
     private val maps: SeatMapService,
     private val broadcaster: SeatStreamBroadcaster,
 ) {
-
     /**
      * getSeatMap: the map with its version as ETag. If-None-Match is checked against the version alone,
      * so a 304 never reads the seats; checkNotModified applies the HTTP rules (weak ETags, lists, *).
@@ -32,10 +31,11 @@ class SeatMapController(
         request: WebRequest,
     ): ResponseEntity<SeatMapResponse>? {
         val session = sessionRef(eventId, sessionId)
-        if (request.checkNotModified(maps.version(session).toETag())) return null    // Spring has already answered 304
+        if (request.checkNotModified(maps.version(session).toETag())) return null // Spring has already answered 304
 
         val map = maps.seatMap(session)
-        return ResponseEntity.ok()
+        return ResponseEntity
+            .ok()
             .eTag(map.version.toETag())
             .body(map.toDto())
     }
@@ -48,6 +48,8 @@ class SeatMapController(
     ): SseEmitter = broadcaster.subscribe(sessionRef(eventId, sessionId))
 
     /** The session of the path, as a domain type. */
-    private fun sessionRef(eventId: String, sessionId: String) =
-        SessionRef(eventId.toEventId("eventId"), sessionId.toSessionId("sessionId"))
+    private fun sessionRef(
+        eventId: String,
+        sessionId: String,
+    ) = SessionRef(eventId.toEventId("eventId"), sessionId.toSessionId("sessionId"))
 }

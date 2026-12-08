@@ -23,16 +23,25 @@ class SeatService(
     private val seats: SessionSeatRepository,
     private val events: ApplicationEventPublisher,
 ) {
-
     /** The new hold, or null if the seat is not free and its hold has not expired. */
-    fun markHeld(id: SessionSeatId, customer: CustomerId, now: Instant, expiresAt: Instant): SeatState.Held? {
+    fun markHeld(
+        id: SessionSeatId,
+        customer: CustomerId,
+        now: Instant,
+        expiresAt: Instant,
+    ): SeatState.Held? {
         val held = seats.markHeld(id, customer, now, expiresAt) ?: return null
         publishChange(id, held, now)
         return held
     }
 
     /** True if the customer held the seat with this token and it is free now. */
-    fun releaseHeld(id: SessionSeatId, customer: CustomerId, token: HoldToken, now: Instant): Boolean {
+    fun releaseHeld(
+        id: SessionSeatId,
+        customer: CustomerId,
+        token: HoldToken,
+        now: Instant,
+    ): Boolean {
         if (!seats.releaseHeld(id, customer, token)) return false
         publishChange(id, SeatState.Free, now)
         return true
@@ -42,18 +51,28 @@ class SeatService(
      * The price of the seat, or null if the customer does not hold it at now.
      * No new version: the public sees an ORDERED seat as HELD, as it was before.
      */
-    fun markOrdered(id: SessionSeatId, customer: CustomerId, now: Instant): Cents? =
-        seats.markOrdered(id, customer, now)
+    fun markOrdered(
+        id: SessionSeatId,
+        customer: CustomerId,
+        now: Instant,
+    ): Cents? = seats.markOrdered(id, customer, now)
 
     /** True if the seat was SOLD and it is free now. */
-    fun releaseSold(id: SessionSeatId, now: Instant): Boolean {
+    fun releaseSold(
+        id: SessionSeatId,
+        now: Instant,
+    ): Boolean {
         if (!seats.releaseSold(id)) return false
         publishChange(id, SeatState.Free, now)
         return true
     }
 
     /** The seat stream sends the event only after the commit. */
-    private fun publishChange(id: SessionSeatId, state: SeatState, now: Instant) {
+    private fun publishChange(
+        id: SessionSeatId,
+        state: SeatState,
+        now: Instant,
+    ) {
         events.publishEvent(SeatChanged(id, state, now, seats.bumpVersion(id.session)))
     }
 }
