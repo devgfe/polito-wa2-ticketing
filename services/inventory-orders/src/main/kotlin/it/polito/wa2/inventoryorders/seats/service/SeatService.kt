@@ -57,13 +57,16 @@ class SeatService(
         now: Instant,
     ): Cents? = seats.markOrdered(id, customer, now)
 
-    /** True if the seat was SOLD and it is free now. */
+    /**
+     * True if every seat was SOLD and is free now.
+     * On false the caller must fail, so that the rollback brings back the seats already freed.
+     */
     fun releaseSold(
-        id: SessionSeatId,
+        ids: List<SessionSeatId>,
         now: Instant,
     ): Boolean {
-        if (!seats.releaseSold(id)) return false
-        publishChange(id, SeatState.Free, now)
+        if (!ids.all { seats.releaseSold(it) }) return false
+        ids.forEach { publishChange(it, SeatState.Free, now) }
         return true
     }
 

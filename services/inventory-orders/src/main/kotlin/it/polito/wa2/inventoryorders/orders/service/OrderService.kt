@@ -177,11 +177,8 @@ class OrderService(
         // 4. The order becomes CANCELLED and its seats FREE. The seats of a paid order are SOLD:
         //    any other state is a bug, and the exception rolls back the whole cancellation
         orders.markCancelled(id, now, reason)
-        order.items.forEach {
-            check(seats.releaseSold(SessionSeatId(order.session, it.seat), now)) {
-                "seat ${it.seat} of the paid order $id is not sold"
-            }
-        }
+        val seatIds = order.items.map { SessionSeatId(order.session, it.seat) }
+        check(seats.releaseSold(seatIds, now)) { "a seat of the paid order $id is not sold" }
 
         // TODO(saga): publish "order cancelled", so that Payments refunds the payment (ADR-0005)
         return CancelOrderResult.Cancelled(order.copy(state = OrderState.Cancelled(now, reason)))

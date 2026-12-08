@@ -96,18 +96,14 @@ class OrderServiceTest {
 
         assertThat(service.cancelOrder(ANNA, paid.id, reason)).isInstanceOf(CancelOrderResult.Cancelled::class.java)
         verify { orders.markCancelled(paid.id, now, reason) }
-        verify {
-            seats.releaseSold(seat(1), now)
-            seats.releaseSold(seat(2), now)
-        }
+        verify { seats.releaseSold(listOf(seat(1), seat(2)), now) }
     }
 
     /** The seats of a paid order are SOLD: anything else is a bug, and the cancellation must not commit. */
     @Test
     fun `a seat of a paid order that is not sold stops the cancellation`() {
         paidOrderOfASessionStartingAt(now.plus(Duration.ofDays(30)))
-        every { seats.releaseSold(seat(1), now) } returns true
-        every { seats.releaseSold(seat(2), now) } returns false
+        every { seats.releaseSold(any(), now) } returns false
 
         assertThatThrownBy { service.cancelOrder(ANNA, paid.id, reason) }.isInstanceOf(IllegalStateException::class.java)
     }
