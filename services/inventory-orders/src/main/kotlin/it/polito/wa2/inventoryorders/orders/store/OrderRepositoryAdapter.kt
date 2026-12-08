@@ -116,4 +116,26 @@ class OrderRepositoryAdapter(
             .setParameter("sessionId", session.sessionId.value)
             .resultList
             .firstOrNull() as Instant?
+                
+    /** A batch claimed with SKIP LOCKED and deleted in the same statement, on the index idempotency_key_expiring. */
+    override fun deleteExpiredKeys(
+        now: Instant,
+        max: Int,
+    ): Int =
+        em
+            .createNativeQuery(
+                """
+            DELETE FROM idempotency_key
+            WHERE (customer_id, key) IN (
+                SELECT customer_id, key
+                FROM idempotency_key
+                WHERE expires_at <= :now
+                ORDER BY expires_at, customer_id, key
+                LIMIT :max
+                FOR UPDATE SKIP LOCKED
+            )
+            """,
+            ).setParameter("now", now)
+            .setParameter("max", max)
+            .executeUpdate()
 }

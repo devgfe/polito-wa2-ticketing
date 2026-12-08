@@ -98,4 +98,8 @@ class HoldService(
 
     @Transactional(readOnly = true)
     fun listHolds(customer: CustomerId): List<SessionSeat> = seats.seatsHeldBy(customer, clock.instant())
+    
+    /** Frees the seats whose hold has expired, at most max in one transaction (ADR-0003); returns how many. */
+    @Transactional
+    fun releaseExpired(max: Int): Int = seatService.releaseExpired(clock.instant(), max).size
 }

@@ -273,6 +273,40 @@ class JdbcSessionSeatRepository(
             .param("row", id.seat.row.value)
             .param("number", id.seat.number.value)
             .update() == 1
+            
+    /**
+     * Claims a batch of expired holds with SKIP LOCKED and frees them in the same statement.
+     * Sorted by session: the caller bumps the versions in this order, so two batches never wait for each other.
+     */
+    override fun releaseExpired(
+        now: Instant,
+        max: Int,
+    ): List<SessionSeatId> =
+        jdbc
+            .sql(
+                """
+        WITH expired AS (
+            SELECT event_id, session_id, venue_id, sector_id, row, number
+            FROM session_seat
+            WHERE status = 'HELD' AND expires_at <= :now
+            ORDER BY expires_at, event_id, session_id, sector_id, row, number
+            LIMIT :max
+            FOR UPDATE SKIP LOCKED
+        ), freed AS (
+            UPDATE session_seat s
+            SET status = 'FREE', customer_id = NULL, expires_at = NULL, hold_token = NULL
+            FROM expired e
+            WHERE s.event_id = e.event_id AND s.session_id = e.session_id AND s.venue_id = e.venue_id
+              AND s.sector_id = e.sector_id AND s.row = e.row AND s.number = e.number
+            RETURNING s.event_id, s.session_id, s.sector_id, s.row, s.number
+        )
+        SELECT * FROM freed
+        ORDER BY event_id, session_id, sector_id, row, number
+        """,
+            ).param("now", now.toSql())
+            .param("max", max)
+            .query { rs, _ -> rs.toSessionSeatId() }
+            .list()
 }
 
 // ---- Rows → domain types ----
