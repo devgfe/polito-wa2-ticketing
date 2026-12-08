@@ -45,7 +45,7 @@ class NotFound(
 
 // ---- The current state does not allow it (business rules) ----
 
-/** The seat is held by another customer, in an order or sold (ADR-0003). → 409 seat_taken */
+/** The seat is held by another customer, ordered or sold (ADR-0003). → 409 seat_taken */
 class SeatTaken(
     seat: SeatRef,
 ) : AppException("seat $seat is not available")

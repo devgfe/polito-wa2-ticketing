@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Inventory & Orders API
-  version: 0.3.0
+  version: 0.4.0
 servers:
   - url: http://localhost:8080/api/v1
     description: API gateway.
@@ -19,8 +19,9 @@ paths:
         "200": { $ref: "#/components/responses/EventSales" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "403": { $ref: "#/components/responses/Forbidden" }
-        "404": { $ref: "#/components/responses/NotFound" }
+        "403": { $ref: "#/components/responses/Forbidden", description: "The event belongs to another organizer." }
+        "404": { $ref: "#/components/responses/NotFound", description: "The event does not exist." }
+        "422": { $ref: "#/components/responses/Unprocessable", description: "eventId breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /events/{eventId}/sessions/{sessionId}/seats:
@@ -38,6 +39,7 @@ paths:
         "304": { $ref: "#/components/responses/NotModified" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the path breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /events/{eventId}/sessions/{sessionId}/seat-stream:
@@ -52,6 +54,7 @@ paths:
         "200": { $ref: "#/components/responses/SeatStream" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "404": { $ref: "#/components/responses/NotFound" }
+        "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the path breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /events/{eventId}/sessions/{sessionId}/seats/{sectorId}/{row}/{number}/hold:
@@ -71,9 +74,8 @@ paths:
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
         "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict", description: "The seat is held by another customer, in an order or sold (code seat_taken), the caller reached the seat limit of the session (code hold_limit_reached), or sales are not open (code sales_closed)." }
+        "409": { $ref: "#/components/responses/Conflict", description: "The seat is held by another customer, ordered or sold (code seat_taken), the caller reached the seat limit of the session (code hold_limit_reached), or sales are not open (code sales_closed)." }
         "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the path breaks the rules of its type (code validation_failed)." }
-        "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/Unavailable" }
     get:
       operationId: getHold
@@ -126,7 +128,6 @@ paths:
         "403": { $ref: "#/components/responses/Forbidden" }
         "409": { $ref: "#/components/responses/Conflict", description: "A seat is not held by the caller (code seat_not_held)." }
         "422": { $ref: "#/components/responses/Unprocessable", description: "A value of the body or the Idempotency-Key header breaks the rules of its type (code validation_failed), or the Idempotency-Key was used for a different request (code idempotency_key_reused)." }
-        "429": { $ref: "#/components/responses/TooManyRequests" }
         "503": { $ref: "#/components/responses/Unavailable" }
     get:
       operationId: listOrders
@@ -139,7 +140,7 @@ paths:
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
         "403": { $ref: "#/components/responses/Forbidden" }
-        "422": { $ref: "#/components/responses/Unprocessable", description: "limit is below 1, or cursor was not given by this API (code validation_failed)." }
+        "422": { $ref: "#/components/responses/Unprocessable", description: "limit or cursor breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /orders/{orderId}:
@@ -152,7 +153,9 @@ paths:
         "200": { $ref: "#/components/responses/Order" }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound", description: "No order with this id belongs to the caller." }
+        "422": { $ref: "#/components/responses/Unprocessable", description: "orderId breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /orders/{orderId}/cancellation:
@@ -164,12 +167,13 @@ paths:
       requestBody: { $ref: "#/components/requestBodies/CancellationInput" }
       responses:
         "201": { $ref: "#/components/responses/OrderCancelled" }
-        "200": { $ref: "#/components/responses/Order" }
+        "200": { $ref: "#/components/responses/Order", description: "The order was already cancelled by an earlier request." }
         "400": { $ref: "#/components/responses/BadRequest" }
         "401": { $ref: "#/components/responses/Unauthorized" }
-        "404": { $ref: "#/components/responses/NotFound" }
-        "409": { $ref: "#/components/responses/Conflict" }
-        "422": { $ref: "#/components/responses/Unprocessable" }
+        "403": { $ref: "#/components/responses/Forbidden" }
+        "404": { $ref: "#/components/responses/NotFound", description: "No order with this id belongs to the caller." }
+        "409": { $ref: "#/components/responses/Conflict", description: "The order is not paid, or its session starts in 48 h or less (code order_not_cancellable)." }
+        "422": { $ref: "#/components/responses/Unprocessable", description: "orderId or reason breaks the rules of its type (code validation_failed)." }
         "503": { $ref: "#/components/responses/Unavailable" }
 
 components:
@@ -178,7 +182,7 @@ components:
       type: http
       scheme: bearer
       bearerFormat: JWT
-      description: Keycloak JWT.
+      description: Keycloak JWT. Until Keycloak is integrated, the user is read from the X-User-Id header (a UUID).
 
   parameters:
     EventId:
@@ -232,7 +236,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: Same key in every retry.
+      description: Same key in every retry of a purchase; remembered for 24 h.
       schema: { $ref: "#/components/schemas/IdempotencyKey" }
     Cursor:
       name: cursor
@@ -263,7 +267,7 @@ components:
       required: true
       schema: { type: integer, minimum: 1 }
     NoStore:
-      description: Personal data that changes over time; no cache may store it.
+      description: Private data that changes over time; no cache may store it.
       required: true
       schema: { type: string, const: no-store }
 
@@ -282,6 +286,8 @@ components:
   responses:
     EventSales:
       description: Sales of the event.
+      headers:
+        Cache-Control: { $ref: "#/components/headers/NoStore" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/EventSales" }
@@ -329,7 +335,7 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Order" }
     OrderCreated:
-      description: Order created.
+      description: Order created, or the order already created with this Idempotency-Key.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
         Location: { $ref: "#/components/headers/Location" }
@@ -337,10 +343,10 @@ components:
         application/json:
           schema: { $ref: "#/components/schemas/Order" }
     OrderCancelled:
-      description: Order cancelled.
+      description: Order cancelled now.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
-        Location: { $ref: "#/components/headers/Location" }
+        Location: { $ref: "#/components/headers/Location", description: "URI of the order, which shows the cancellation; a cancellation has no URI of its own." }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Order" }
@@ -385,7 +391,7 @@ components:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     PreconditionFailed:
-      description: The caller holds the seat with a newer token.
+      description: The caller holds the seat with another token.
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -393,13 +399,6 @@ components:
       description: >-
         The request can be read, but a value breaks the rules of its type: range, length or format.
         errors names that value; one value is reported at a time.
-      content:
-        application/problem+json:
-          schema: { $ref: "#/components/schemas/Problem" }
-    TooManyRequests:
-      description: Rate limit exceeded.
-      headers:
-        Retry-After: { $ref: "#/components/headers/RetryAfter" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -533,7 +532,7 @@ components:
         seat: { $ref: "#/components/schemas/SeatRef" }
         status: { $ref: "#/components/schemas/SeatStatus" }
     SeatStreamEvent:
-      description: "Event `snapshot` (SeatMap) first, then `seat` (SeatChange); event id = seat map version; heartbeat every 15 s."
+      description: "Event `snapshot` (SeatMap) first, then `seat` (SeatChange); event id = seat map version; heartbeat every 15 s. The stream closes after 30 min; a new connection starts again from a snapshot."
       oneOf:
         - $ref: "#/components/schemas/SeatMap"
         - $ref: "#/components/schemas/SeatChange"
@@ -546,7 +545,7 @@ components:
         session: { $ref: "#/components/schemas/SessionRef" }
         seat: { $ref: "#/components/schemas/SeatRef" }
         token: { $ref: "#/components/schemas/HoldToken" }
-        expiresAt: { $ref: "#/components/schemas/Instant" }
+        expiresAt: { $ref: "#/components/schemas/Instant", description: "After this instant the seat is free again, unless it is in an order." }
     HoldList:
       description: Active holds.
       type: object
@@ -648,12 +647,12 @@ components:
         limit: { $ref: "#/components/schemas/PageLimit" }
 
     EventSales:
-      description: Sales of an event.
+      description: Sales of an event; amounts in the currency of the event.
       type: object
       required: [sold, total, sessions]
       properties:
-        sold: { $ref: "#/components/schemas/SeatCount" }
-        total: { $ref: "#/components/schemas/Money" }
+        sold: { $ref: "#/components/schemas/SeatCount", description: Seats in paid orders. }
+        total: { $ref: "#/components/schemas/Money", description: Sum of the prices paid. }
         sessions:
           description: Sales per session.
           type: array
@@ -664,8 +663,8 @@ components:
       required: [sessionId, sold, total, priceTiers]
       properties:
         sessionId: { $ref: "#/components/schemas/SessionId" }
-        sold: { $ref: "#/components/schemas/SeatCount" }
-        total: { $ref: "#/components/schemas/Money" }
+        sold: { $ref: "#/components/schemas/SeatCount", description: Seats in paid orders. }
+        total: { $ref: "#/components/schemas/Money", description: Sum of the prices paid. }
         priceTiers:
           description: Sales per price tier.
           type: array
@@ -673,13 +672,12 @@ components:
     PriceTierSales:
       description: Sales of a price tier.
       type: object
-      required: [priceTierId, price, onSale, sold, total]
+      required: [priceTierId, onSale, sold, total]
       properties:
         priceTierId: { $ref: "#/components/schemas/PriceTierId" }
-        price: { $ref: "#/components/schemas/Money" }
-        onSale: { $ref: "#/components/schemas/SeatCount" }
-        sold: { $ref: "#/components/schemas/SeatCount" }
-        total: { $ref: "#/components/schemas/Money" }
+        onSale: { $ref: "#/components/schemas/SeatCount", description: Seats of the tier put on sale, sold or not. }
+        sold: { $ref: "#/components/schemas/SeatCount", description: Seats in paid orders. }
+        total: { $ref: "#/components/schemas/Money", description: Sum of the prices paid. }
 
     # Errors
     Problem:
@@ -695,7 +693,7 @@ components:
         code:
           description: "Stable error code (open enum)."
           type: string
-          enum: [malformed_request, validation_failed, idempotency_key_reused, unauthorized, forbidden, not_found, method_not_allowed, not_acceptable, unsupported_media_type, seat_taken, seat_not_held, hold_changed, hold_limit_reached, sales_closed, order_not_cancellable, rate_limited, payments_unavailable, service_unavailable, internal_error]
+          enum: [malformed_request, validation_failed, idempotency_key_reused, unauthorized, forbidden, not_found, method_not_allowed, not_acceptable, unsupported_media_type, seat_taken, seat_not_held, hold_changed, hold_limit_reached, sales_closed, order_not_cancellable, payments_unavailable, service_unavailable, internal_error]
           examples: [seat_taken]
         errors: { description: "Only when code is validation_failed.", type: array, items: { $ref: "#/components/schemas/FieldError" } }
 
