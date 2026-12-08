@@ -38,3 +38,15 @@ jobs:
           else
             ~/go/bin/oasdiff breaking /tmp/base.yaml "$doc" --fail-on ERR
           fi
+
+  # ================= Result: the check required to merge into main =================
+
+  result:
+    name: openapi checks passed
+    if: always()                  # also after a failure, to report it
+    needs: [breaking-changes]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job succeeded
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
