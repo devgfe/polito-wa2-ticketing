@@ -62,7 +62,7 @@ interface OrderRepository {
 
     /** When the session starts; null if the session does not exist. */
     fun sessionStartsAt(session: SessionRef): Instant?
-        
+
     /**
      * Deletes at most max Idempotency-Keys expired at now, skipping the rows locked by other transactions
      * (ADR-0005); returns how many.

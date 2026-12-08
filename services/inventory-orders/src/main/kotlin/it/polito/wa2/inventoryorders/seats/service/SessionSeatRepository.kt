@@ -87,7 +87,7 @@ interface SessionSeatRepository {
 
     /** Frees a SOLD seat, when its order is cancelled (ADR-0005); true if a row changed. */
     fun releaseSold(id: SessionSeatId): Boolean
-    
+
     /**
      * Frees at most max seats whose hold expired at now, skipping the rows locked by other transactions,
      * so several replicas never free the same seat (ADR-0003). Returns them sorted by session.

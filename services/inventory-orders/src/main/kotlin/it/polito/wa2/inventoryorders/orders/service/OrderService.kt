@@ -186,7 +186,7 @@ class OrderService(
         // TODO(saga): publish "order cancelled", so that Payments refunds the payment (ADR-0005)
         return CancelOrderResult.Cancelled(order.copy(state = OrderState.Cancelled(now, reason)))
     }
-    
+
     /** Deletes the Idempotency-Keys that have expired, at most max in one transaction (ADR-0005); returns how many. */
     @Transactional
     fun deleteExpiredKeys(max: Int): Int = orders.deleteExpiredKeys(clock.instant(), max)

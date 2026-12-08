@@ -66,7 +66,7 @@ class SeatService(
         publishChange(id, SeatState.Free, now)
         return true
     }
-    
+
     /** Frees the seats whose hold expired at now, at most max; each one gets a new version and an event. */
     fun releaseExpired(
         now: Instant,

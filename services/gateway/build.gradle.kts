@@ -74,27 +74,29 @@ tasks.test {
     enabled = false
 }
 
-// Static checks on the compiled classes, like the lint: build runs them
-val architectureTest = tasks.register<Test>("architectureTest") {
-    description = "Runs the architecture tests (ArchUnit)."
-    group = "verification"
-    useJUnitPlatform { includeTags("architecture") }
-}
+val architectureTest =
+    tasks.register<Test>("architectureTest") {
+        description = "Runs the architecture tests (ArchUnit)."
+        group = "verification"
+        useJUnitPlatform { includeTags("architecture") }
+    }
 
 tasks.check {
     dependsOn(architectureTest)
 }
 
-val unitTest = tasks.register<Test>("unitTest") {
-    description = "Runs the unit tests: no Docker."
-    group = "verification"
-    useJUnitPlatform { includeTags("unit") }
-    shouldRunAfter(architectureTest)
-}
+val unitTest =
+    tasks.register<Test>("unitTest") {
+        description = "Runs the unit tests: no Docker."
+        group = "verification"
+        useJUnitPlatform { includeTags("unit") }
+        shouldRunAfter(architectureTest)
+    }
 
-val integrationTest = tasks.register<Test>("integrationTest") {
-    description = "Runs the integration tests, on PostgreSQL with Testcontainers."
-    group = "verification"
-    useJUnitPlatform { includeTags("integration") }
-    shouldRunAfter(unitTest)
-}
+val integrationTest =
+    tasks.register<Test>("integrationTest") {
+        description = "Runs the integration tests, on PostgreSQL with Testcontainers."
+        group = "verification"
+        useJUnitPlatform { includeTags("integration") }
+        shouldRunAfter(unitTest)
+    }

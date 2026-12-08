@@ -116,7 +116,7 @@ class OrderRepositoryAdapter(
             .setParameter("sessionId", session.sessionId.value)
             .resultList
             .firstOrNull() as Instant?
-                
+
     /** A batch claimed with SKIP LOCKED and deleted in the same statement, on the index idempotency_key_expiring. */
     override fun deleteExpiredKeys(
         now: Instant,

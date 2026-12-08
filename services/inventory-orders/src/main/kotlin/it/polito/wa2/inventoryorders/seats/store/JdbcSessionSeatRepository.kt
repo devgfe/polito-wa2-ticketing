@@ -273,7 +273,7 @@ class JdbcSessionSeatRepository(
             .param("row", id.seat.row.value)
             .param("number", id.seat.number.value)
             .update() == 1
-            
+
     /**
      * Claims a batch of expired holds with SKIP LOCKED and frees them in the same statement.
      * Sorted by session: the caller bumps the versions in this order, so two batches never wait for each other.
