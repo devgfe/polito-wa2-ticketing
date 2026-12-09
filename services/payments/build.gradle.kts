@@ -7,6 +7,7 @@ plugins {
     kotlin("plugin.jpa") version "2.3.21"
     id("org.springframework.boot") version "4.1.0"
     id("io.spring.dependency-management") version "1.1.7"
+    id("org.jlleitschuh.gradle.ktlint") version "14.0.1"
 }
 
 group = "it.polito.wa2"
@@ -35,6 +36,7 @@ dependencies {
     testImplementation("com.tngtech.archunit:archunit:1.5.1")
     testImplementation("org.springframework.boot:spring-boot-testcontainers")
     testImplementation("org.testcontainers:testcontainers-postgresql")
+    testRuntimeOnly("org.junit.platform:junit-platform-launcher")
 }
 
 kotlin {
@@ -48,17 +50,59 @@ kotlin {
     }
 }
 
-// Hibernate needs open entity classes for its proxies (L17)
+// Hibernate needs open entity classes for its proxies
 allOpen {
     annotation("jakarta.persistence.Entity")
     annotation("jakarta.persistence.MappedSuperclass")
     annotation("jakarta.persistence.Embeddable")
 }
 
+// ---- Tests: three kinds, each with its tag and its own task ----
+
+// Common to the three tasks: JUnit 5, the classes and libraries of src/test, the log of the results
 tasks.withType<Test> {
     useJUnitPlatform()
+    testClassesDirs =
+        sourceSets.test
+            .get()
+            .output.classesDirs
+    classpath = sourceSets.test.get().runtimeClasspath
+    failOnNoDiscoveredTests = false // a service may have no tests of a kind yet
     testLogging {
-        events("failed")
+        events("failed", "passed")
         exceptionFormat = TestExceptionFormat.FULL
     }
 }
+
+// The default task of Gradle is replaced by the three below: its name would not say which tests run
+tasks.test {
+    enabled = false
+}
+
+// Static checks on the compiled classes, like the lint: build runs them
+val architectureTest =
+    tasks.register<Test>("architectureTest") {
+        description = "Runs the architecture tests (ArchUnit)."
+        group = "verification"
+        useJUnitPlatform { includeTags("architecture") }
+    }
+
+tasks.check {
+    dependsOn(architectureTest)
+}
+
+val unitTest =
+    tasks.register<Test>("unitTest") {
+        description = "Runs the unit tests: no Docker."
+        group = "verification"
+        useJUnitPlatform { includeTags("unit") }
+        shouldRunAfter(architectureTest)
+    }
+
+val integrationTest =
+    tasks.register<Test>("integrationTest") {
+        description = "Runs the integration tests, on PostgreSQL with Testcontainers."
+        group = "verification"
+        useJUnitPlatform { includeTags("integration") }
+        shouldRunAfter(unitTest)
+    }

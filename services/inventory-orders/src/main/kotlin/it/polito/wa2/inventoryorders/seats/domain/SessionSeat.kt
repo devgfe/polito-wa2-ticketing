@@ -1,35 +1,52 @@
 package it.polito.wa2.inventoryorders.seats.domain
 
-import it.polito.wa2.inventoryorders.common.CustomerId
-import it.polito.wa2.inventoryorders.common.SessionSeatId
+import it.polito.wa2.inventoryorders.common.domain.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
 import java.time.Instant
 import java.util.UUID
 
-/** The data of a hold. */
-data class Hold(
-    val customer: CustomerId,
-    val token: UUID,
-    val expiresAt: Instant,
+/** Token of a hold: new at every hold, sent as ETag and required by If-Match to release it (ADR-0006). */
+data class HoldToken(
+    val value: UUID,
 ) {
-    /** An expired hold is treated as free, even before anyone releases it (ADR-0003). */
-    fun isActiveAt(now: Instant): Boolean = expiresAt.isAfter(now)
+    override fun toString() = value.toString()
 }
 
-/** One record of session_seat: one seat in one session, in one of its three states (ADR-0003). */
-sealed interface SessionSeat {
-    val id: SessionSeatId
+/** The state of a session seat, with the data of that state (ADR-0003). */
+sealed interface SeatState {
+    data object Free : SeatState
 
-    data class Free(override val id: SessionSeatId) : SessionSeat
+    /** Held by a customer until expiresAt, with a token that changes at every new hold (ADR-0006). */
+    data class Held(
+        val customer: CustomerId,
+        val token: HoldToken,
+        val expiresAt: Instant,
+    ) : SeatState {
+        /** An expired hold counts as free, even before anyone releases it (ADR-0003). */
+        fun isActiveAt(now: Instant): Boolean = expiresAt.isAfter(now)
+    }
 
-    data class Sold(override val id: SessionSeatId) : SessionSeat
+    /** In a PENDING order: it neither expires nor can be released until the payment ends (ADR-0003). */
+    data object Ordered : SeatState
 
-    data class Held(override val id: SessionSeatId, val hold: Hold) : SessionSeat
+    data object Sold : SeatState
+}
 
-    /** Held by anyone, and not expired. */
-    fun isHeldAt(now: Instant): Boolean =
-        this is Held && hold.isActiveAt(now)
+/** A seat in a session, in its current state (ADR-0003). */
+data class SessionSeat(
+    val id: SessionSeatId,
+    val state: SeatState,
+) {
+    /** Held by this customer, and not expired. */
+    fun isHeldBy(
+        customer: CustomerId,
+        now: Instant,
+    ): Boolean = state is SeatState.Held && state.customer == customer && state.isActiveAt(now)
 
-    /** This seat, if this customer holds it now; null otherwise. */
-    fun heldBy(customer: CustomerId, now: Instant): Held? =
-        if (this is Held && hold.customer == customer && hold.isActiveAt(now)) this else null
+    /** Held by this customer, not expired, but with another token. */
+    fun isHeldWithOtherToken(
+        customer: CustomerId,
+        token: HoldToken,
+        now: Instant,
+    ): Boolean = state is SeatState.Held && state.token != token && isHeldBy(customer, now)
 }

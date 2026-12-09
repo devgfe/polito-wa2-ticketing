@@ -3,7 +3,6 @@ mod architecture;
 mod auth;
 mod common;
 mod config;
-mod connectivity; // Milestone 3 connectivity test
 mod error;
 mod events;
 mod venues;
@@ -96,7 +95,6 @@ async fn main() -> anyhow::Result<()> {
         .route("/health", get(health))
         .merge(events::handler::router())
         .merge(venues::handler::router())
-        .merge(connectivity::handler::router()) // Milestone 3 connectivity test
         .with_state(state)
         .layer(TraceLayer::new_for_http())
         .layer(cors(&config)?);

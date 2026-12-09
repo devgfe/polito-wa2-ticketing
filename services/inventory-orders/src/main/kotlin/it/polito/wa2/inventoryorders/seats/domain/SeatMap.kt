@@ -1,35 +1,40 @@
 package it.polito.wa2.inventoryorders.seats.domain
 
-import it.polito.wa2.inventoryorders.common.SeatRef
-import it.polito.wa2.inventoryorders.common.SessionRef
-import it.polito.wa2.inventoryorders.common.SessionSeatId
+import it.polito.wa2.inventoryorders.common.domain.PriceTierId
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
+import java.time.Instant
 
-/** The three states of a seat on the wire (schema SeatStatus of openapi.yaml). */
-enum class SeatStatus { FREE, HELD, SOLD }
+/** Version of the seat map of a session: 0 when the session is created, one more at every change (ETag of getSeatMap). */
+data class SeatMapVersion(
+    val value: Long,
+) {
+    init {
+        require(value >= 0) { "a seat map version cannot be negative" }
+    }
 
-/** One seat of the seat map: its price tier and its state at the moment the map was read. */
-data class SeatMapSeat(
-    val id: SessionSeatId,
-    val priceTierId: Long,
-    val status: SeatStatus,
+    override fun toString() = value.toString()
+}
+
+/** One seat of the seat map: the seat in its current state, and its price tier (schema SeatMapEntry of openapi.yaml). */
+data class SeatMapEntry(
+    val seat: SessionSeat,
+    val priceTierId: PriceTierId,
 )
 
-/** The seat map of a session: its version, the ETag of the responses, and every seat. */
+/** The seat map of a session as read at readAt, with its version. */
 data class SeatMap(
-    val version: Long,
-    val seats: List<SeatMapSeat>,
+    val version: SeatMapVersion,
+    val readAt: Instant,
+    val seats: List<SeatMapEntry>,
 )
 
-/** Change of a seat state (schema SeatChange of openapi.yaml). */
-data class SeatChange(
-    val seat: SeatRef,
-    val status: SeatStatus,
-)
-
-/** Event published when a seat state changes, for real-time SSE streaming. */
-data class SeatStateChangedEvent(
-    val session: SessionRef,
-    val seat: SeatRef,
-    val status: SeatStatus,
-    val version: Long,
+/**
+ * A seat changed state at the instant at, and the seat map reached this version.
+ * Published by the services in the transaction of the change; the seat stream sends it after the commit.
+ */
+data class SeatChanged(
+    val id: SessionSeatId,
+    val state: SeatState,
+    val at: Instant,
+    val version: SeatMapVersion,
 )

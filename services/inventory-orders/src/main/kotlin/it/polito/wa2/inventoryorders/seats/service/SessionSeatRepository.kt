@@ -1,52 +1,99 @@
 package it.polito.wa2.inventoryorders.seats.service
 
-import it.polito.wa2.inventoryorders.common.CustomerId
-import it.polito.wa2.inventoryorders.common.SeatRef
-import it.polito.wa2.inventoryorders.common.SessionRef
-import it.polito.wa2.inventoryorders.common.SessionSeatId
-import it.polito.wa2.inventoryorders.seats.domain.SeatMapSeat
+import it.polito.wa2.inventoryorders.common.domain.Cents
+import it.polito.wa2.inventoryorders.common.domain.CustomerId
+import it.polito.wa2.inventoryorders.common.domain.SeatRef
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
+import it.polito.wa2.inventoryorders.seats.domain.HoldToken
+import it.polito.wa2.inventoryorders.seats.domain.SeatMapEntry
+import it.polito.wa2.inventoryorders.seats.domain.SeatMapVersion
+import it.polito.wa2.inventoryorders.seats.domain.SeatState
 import it.polito.wa2.inventoryorders.seats.domain.SessionSeat
 import java.time.Instant
-import java.time.Duration
-import java.util.UUID
 
 /**
- * Port on the table session_seat and on the read-only copies of the catalogue.
+ * Port on session_seat and on the read-only copies of the catalogue. The only one that changes session_seat.
  */
 interface SessionSeatRepository {
+    /** Whether the sales of the session are open at now; null if the session does not exist. */
+    fun isOnSale(
+        session: SessionRef,
+        now: Instant,
+    ): Boolean?
 
-    /** Whether the sales of the session are open at `now`; null if the session does not exist. */
-    fun isOnSale(session: SessionRef, now: Instant): Boolean?
-
-    /**
-     * The version of the seat map of the session, the ETag of getSeatMap:
-     * bumped in the same transaction of every change of the states of its seats.
-     * Null if the session does not exist in the copies.
-     */
-    fun versionOf(session: SessionRef): Long?
+    /** The version of the seat map of the session; null if the session does not exist. */
+    fun versionOf(session: SessionRef): SeatMapVersion?
 
     /**
-     * Every seat of the session, with its state at `now` (an expired hold reads FREE, ADR-0003);
-     * empty if the session does not exist in the copies.
+     * Adds one to the version of the seat map, in the same transaction as the change that made it stale,
+     * and returns the new version.
      */
-    fun seatsOf(session: SessionRef, now: Instant): List<SeatMapSeat>
+    fun bumpVersion(session: SessionRef): SeatMapVersion
+
+    /** Every seat of the session in its current state, with its price tier; empty if the session has none. */
+    fun seatsOf(session: SessionRef): List<SeatMapEntry>
 
     /** The seat in its current state; null if the session has no such seat. */
     fun find(id: SessionSeatId): SessionSeat?
 
-    /** How many seats of the session the customer holds and are not expired at `now`, `except` excluded. */
-    fun countActiveHolds(customer: CustomerId, session: SessionRef, except: SeatRef, now: Instant): Int
+    /** The seats held by the customer at now, in every session, sorted by expiry. */
+    fun seatsHeldBy(
+        customer: CustomerId,
+        now: Instant,
+    ): List<SessionSeat>
 
     /**
-     * The conditional UPDATE of ADR-0003: holds the seat for `ttl` if it is free or its hold expired.
-     * It uses the clock of the database: the arbiter of the race is the database, shared by all replicas.
-     * The seat now held by the customer, or null if no record changed.
+     * Counts the seats that the customer has in the session at now: seats held and not expired,
+     * and seats in a PENDING order. Both count toward the limit per session (ADR-0003).
+     * The seat [except] is the one of the current request: it is left out, so the customer
+     * can repeat a request on a seat they already have.
+     * The caller takes the CustomerLock first, so two requests of the customer never count at the same time.
      */
-    fun tryHold(id: SessionSeatId, customer: CustomerId, ttl: Duration): SessionSeat.Held?
+    fun countHeldOrOrdered(
+        customer: CustomerId,
+        session: SessionRef,
+        except: SeatRef,
+        now: Instant,
+    ): Int
 
-    /** Frees the seat only if the customer holds it with that token (ADR-0006); true if a record changed. */
-    fun release(id: SessionSeatId, customer: CustomerId, token: UUID): Boolean
+    /**
+     * Holds the seat until expiresAt, if at now it is free or its hold has expired (ADR-0003).
+     * Returns the new hold, or null if no row changed.
+     */
+    fun markHeld(
+        id: SessionSeatId,
+        customer: CustomerId,
+        now: Instant,
+        expiresAt: Instant,
+    ): SeatState.Held?
 
-    /** The seats held by the customer and not expired at `now`, in every session. */
-    fun activeHolds(customer: CustomerId, now: Instant): List<SessionSeat.Held>
+    /** Frees the seat only if the customer holds it with this token (ADR-0006); true if a row changed. */
+    fun releaseHeld(
+        id: SessionSeatId,
+        customer: CustomerId,
+        token: HoldToken,
+    ): Boolean
+
+    /**
+     * Moves the seat from HELD to ORDERED, if the customer holds it at now (ADR-0003).
+     * Returns its price, in the currency of the event; null if no row changed.
+     */
+    fun markOrdered(
+        id: SessionSeatId,
+        customer: CustomerId,
+        now: Instant,
+    ): Cents?
+
+    /** Frees a SOLD seat, when its order is cancelled (ADR-0005); true if a row changed. */
+    fun releaseSold(id: SessionSeatId): Boolean
+
+    /**
+     * Frees at most max seats whose hold expired at now, skipping the rows locked by other transactions,
+     * so several replicas never free the same seat (ADR-0003). Returns them sorted by session.
+     */
+    fun releaseExpired(
+        now: Instant,
+        max: Int,
+    ): List<SessionSeatId>
 }

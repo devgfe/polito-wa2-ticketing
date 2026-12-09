@@ -1,0 +1,4 @@
+# The two kinds of tests by name, as in the Kotlin services
+[alias]
+unit-test = "test"
+integration-test = ["test", "--", "--ignored"]   # the #[sqlx::test] tests, marked #[ignore]: they need a database

@@ -6,20 +6,23 @@ spring:
     name: inventory-orders
   threads:
     virtual:
-      enabled: true                        # L07: MVC on virtual threads
+      enabled: true                        # MVC on virtual threads
   jackson:
     deserialization:
-      fail-on-unknown-properties: true     # L12: strict requests
+      fail-on-unknown-properties: true     # strict requests: an unknown field is a 400
   datasource:
-    url: jdbc:postgresql://localhost:5433/inventory_orders
-    username: inventory_orders                          # development values only
+    url: jdbc:postgresql://localhost:5432/inventory_orders
+    username: inventory_orders             # development values only
     password: inventory_orders
     hikari:
-      maximum-pool-size: 10                # L17: sized on the database
+      maximum-pool-size: 10                # sized on what the database accepts, not on the threads
+      connection-timeout: 1000             # wait at most 1 s for a free connection, then fail
+      data-source-properties:
+        options: "-c lock_timeout=1s"      # wait at most 1 s for a lock held by another transaction
   jpa:
-    open-in-view: false                    # L17
+    open-in-view: false                    # no database access while the response is written
     hibernate:
-      ddl-auto: validate                   # L20: Flyway owns the schema
+      ddl-auto: validate                   # Flyway owns the schema: Hibernate only checks it
 
 management:
   endpoints:
@@ -29,15 +32,11 @@ management:
   endpoint:
     health:
       probes:
-        enabled: true                      # L06: liveness and readiness
+        enabled: true                      # liveness and readiness
       show-details: never
 
 payments:
   base-url: ${PAYMENTS_URL:http://localhost:3003}
-  timeout: 2s
-#temp
-catalogue:
-  base-url: ${CATALOGUE_URL:http://localhost:3001}
   timeout: 2s
 
 seats:
@@ -46,3 +45,4 @@ seats:
 
 orders:
   idempotency-key-ttl: 24h          # ADR-0005
+  refund-window: 48h                # ADR-0005

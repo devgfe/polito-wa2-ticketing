@@ -13,7 +13,7 @@ All commands run from the repository root unless stated otherwise.
 | ticketing | 3004 | not exposed: reachable only through the gateway |
 | notifications | 3005 | not exposed: reachable only from inside Docker |
 | frontend | 5173 | 5173 |
-| postgres | – | 5433 |
+| postgres | – | 5432 |
 | adminer | – | 8090 |
 | keycloak | – | 8180 |
 | rustfs | – | 9000 (API), 9001 (console) |
@@ -64,7 +64,7 @@ docker compose stop <service>      # stop
 
 ### 4. Without Docker
 
-Start the [infrastructure](#2-infrastructure-only) first: the services connect to PostgreSQL on `localhost:5433`.
+Start the [infrastructure](#2-infrastructure-only) first: the services connect to PostgreSQL on `localhost:5432`.
 
 Kotlin (`gateway`, `inventory-orders`, `payments`, `notifications`):
 
@@ -89,25 +89,74 @@ npm install              # first time only
 npm run dev
 ```
 
-### Checks
+## Checks
 
-#### Kotlin
+Formatting, lint and compilation: fast, no Docker. They are the first stage of the CI.
 
-```bash
-cd services/<service>
-./gradlew build
-```
-
-#### Rust
+### Kotlin
 
 ```bash
 cd services/<service>
-cargo fmt --check && cargo clippy --all-targets -- -D warnings && cargo test
+./gradlew build          # lint (ktlint), compile and architecture tests
+./gradlew ktlintFormat   # fixes the formatting by itself
 ```
 
-#### Frontend
+### Rust
+
+```bash
+cd services/<service>
+cargo fmt --check && cargo clippy --all-targets -- -D warnings
+```
+
+### Frontend
 
 ```bash
 cd services/frontend
 npm run lint && npm run build
 ```
+
+## Tests
+
+Every service has three kinds of tests, each run by its own command: architecture tests (Kotlin only), unit tests, and integration tests on a real PostgreSQL. The end-to-end tests run the whole system in Docker.
+
+### Kotlin
+
+```bash
+cd services/<service>
+./gradlew architectureTest   # architecture tests (ArchUnit): also run by build
+./gradlew unitTest           # unit tests: no Docker, a few seconds
+./gradlew integrationTest    # integration tests on PostgreSQL (Testcontainers): Docker must be running
+```
+
+Every test class carries the tag of its kind: `@Tag("architecture")`, `@Tag("unit")` or `@Tag("integration")` (the integration tests inherit it from their base class `IntegrationTest`). A test class without a tag is run by no command.
+
+### Rust
+
+```bash
+cd services/<service>
+cargo unit-test             # unit tests
+
+DATABASE_URL=postgres://postgres:postgres-dev-secret@localhost:5432/postgres cargo integration-test      # integration tests (sqlx::test): the postgres of docker compose must be up
+```
+
+`unit-test` and `integration-test` are aliases defined in `.cargo/config.toml`, for `cargo test` and `cargo test -- --ignored`. The integration tests are marked `#[ignore]`; `sqlx::test` creates a database for each test, so it needs the `postgres` user.
+
+### End to end
+
+They need Docker, Node.js 24, and the ports of the development stack free: stop it first (`docker compose down`).
+
+Once, and again after a change to `e2e/package-lock.json`:
+
+```bash
+cd e2e
+npm ci
+npx playwright install --with-deps chromium   # the browser and, on Linux, its system libraries
+```
+
+Then, from the repository root:
+
+```bash
+bash e2e/run.sh
+```
+
+The script starts the whole system in a Compose project of its own (`wa2-e2e`), loads `e2e/test-data.sql`, generates the contract types of every service from its `openapi.yaml` and checks the tests against them, and runs the tests with Playwright, through the gateway. At the end it removes its containers and volumes.

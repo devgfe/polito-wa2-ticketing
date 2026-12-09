@@ -56,7 +56,7 @@ CREATE TABLE session_seat (
     row           TEXT NOT NULL,
     number        INTEGER NOT NULL,
     price_tier_id BIGINT NOT NULL,
-    state         TEXT NOT NULL CHECK (state IN ('FREE', 'HELD', 'SOLD')),
+    status        TEXT NOT NULL CHECK (status IN ('FREE', 'HELD', 'ORDERED', 'SOLD')),
     customer_id   UUID,
     expires_at    TIMESTAMPTZ,
     hold_token    UUID,
@@ -65,15 +65,16 @@ CREATE TABLE session_seat (
     FOREIGN KEY (event_id, session_id) REFERENCES session (event_id, id),
     FOREIGN KEY (venue_id, sector_id, row, number) REFERENCES seat (venue_id, sector_id, row, number),
     FOREIGN KEY (event_id, session_id, price_tier_id) REFERENCES price_tier (event_id, session_id, id),
-    CHECK ((state = 'FREE' AND customer_id IS NULL AND expires_at IS NULL AND hold_token IS NULL)
-        OR (state = 'HELD' AND customer_id IS NOT NULL AND expires_at IS NOT NULL AND hold_token IS NOT NULL)
-        OR (state = 'SOLD' AND expires_at IS NULL AND hold_token IS NULL))
+    -- The hold columns are set only while HELD. ORDERED: in a PENDING order until the payment ends;
+    -- the customer of an ORDERED or SOLD seat is the one of its order (ADR-0003).
+    CHECK ((status = 'HELD' AND customer_id IS NOT NULL AND expires_at IS NOT NULL AND hold_token IS NOT NULL)
+        OR (status <> 'HELD' AND customer_id IS NULL AND expires_at IS NULL AND hold_token IS NULL))
 );
 
--- Active holds of a customer: GET /holds and the hold limit of ADR-0003. Performance only.
+-- Speeds up GET /holds and the hold limit of POST .../hold: the active holds of a customer. Performance only.
 CREATE INDEX session_seat_held_by_customer
     ON session_seat (customer_id, expires_at)
-    WHERE state = 'HELD';
+    WHERE status = 'HELD';
 
 CREATE TABLE orders (
     id                  BIGINT GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
@@ -84,14 +85,14 @@ CREATE TABLE orders (
     currency            CHAR(3) NOT NULL CHECK (currency ~ '^[A-Z]{3}$'),
     ordered_at          TIMESTAMPTZ NOT NULL,
     status              TEXT NOT NULL CHECK (status IN ('PENDING', 'PAID', 'FAILED', 'CANCELLED')),
-    payer_action_url    TEXT,
+    payment_url         TEXT,
     paid_at             TIMESTAMPTZ,
     failed_at           TIMESTAMPTZ,
-    failure_reason      TEXT CHECK (failure_reason IN ('HOLD_EXPIRED', 'PAYMENT_DECLINED', 'PAYMENT_EXPIRED')),
+    failure_reason      TEXT CHECK (failure_reason IN ('PAYMENT_DECLINED', 'PAYMENT_EXPIRED')),
     cancelled_at        TIMESTAMPTZ,
     cancellation_reason TEXT,
     CHECK ((status IN ('PAID', 'CANCELLED')) = (paid_at IS NOT NULL)),
-    CHECK (status = 'PENDING' OR payer_action_url IS NULL),
+    CHECK (status = 'PENDING' OR payment_url IS NULL),
     CHECK (status <> 'FAILED' OR (failed_at IS NOT NULL AND failure_reason IS NOT NULL)),
     CHECK (status = 'FAILED' OR (failed_at IS NULL AND failure_reason IS NULL)),
     CHECK (status <> 'CANCELLED' OR (cancelled_at IS NOT NULL AND cancellation_reason IS NOT NULL)),
@@ -100,6 +101,7 @@ CREATE TABLE orders (
     FOREIGN KEY (event_id, session_id) REFERENCES session (event_id, id)
 );
 
+-- Speeds up GET /orders: the orders of a customer, newest first, from the cursor (ordered_at, id) on. Performance only.
 CREATE INDEX orders_by_customer ON orders (customer_id, ordered_at, id);
 
 CREATE TABLE order_item (
@@ -128,4 +130,5 @@ CREATE TABLE idempotency_key (
     PRIMARY KEY (customer_id, key)
 );
 
+-- Speeds up the periodic job that deletes expired Idempotency-Keys (ADR-0005). Performance only.
 CREATE INDEX idempotency_key_expiring ON idempotency_key (expires_at);

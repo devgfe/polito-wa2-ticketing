@@ -1,46 +1,55 @@
 package it.polito.wa2.inventoryorders.seats.handler
 
-import it.polito.wa2.inventoryorders.common.SessionRef
-import it.polito.wa2.inventoryorders.errors.MalformedRequest
+import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.common.handler.toEventId
+import it.polito.wa2.inventoryorders.common.handler.toSessionId
 import it.polito.wa2.inventoryorders.seats.service.SeatMapService
-import org.springframework.http.HttpStatus
+import org.springframework.http.MediaType
 import org.springframework.http.ResponseEntity
 import org.springframework.web.bind.annotation.GetMapping
 import org.springframework.web.bind.annotation.PathVariable
-import org.springframework.web.bind.annotation.RequestHeader
 import org.springframework.web.bind.annotation.RequestMapping
 import org.springframework.web.bind.annotation.RestController
+import org.springframework.web.context.request.WebRequest
+import org.springframework.web.servlet.mvc.method.annotation.SseEmitter
 
-/**
- * The seat map of a session, public: no token, no customer (security: [] of openapi.yaml).
- */
+/** The seat map of a session, read once or live: public, with no token and no customer (security: [] in openapi.yaml). */
 @RestController
-@RequestMapping("/api/v1")
-class SeatMapController(private val maps: SeatMapService) {
-
-    /** getSeatMap: the map with its ETag (the version), or 304 when If-None-Match matches it. */
-    @GetMapping("/events/{eventId}/sessions/{sessionId}/seats")
+@RequestMapping("/api/v1/events/{eventId}/sessions/{sessionId}")
+class SeatMapController(
+    private val maps: SeatMapService,
+    private val broadcaster: SeatStreamBroadcaster,
+) {
+    /**
+     * getSeatMap: the map with its version as ETag. If-None-Match is checked against the version alone,
+     * so a 304 never reads the seats; checkNotModified applies the HTTP rules (weak ETags, lists, *).
+     */
+    @GetMapping("/seats")
     fun map(
-        @PathVariable eventId: Long,
-        @PathVariable sessionId: Long,
-        @RequestHeader(value = "If-None-Match", required = false) ifNoneMatch: String?,
-    ): ResponseEntity<SeatMapResponse> {
-        val map = maps.seatMap(sessionOf(eventId, sessionId))
-        val etag = map.version.toString()
+        @PathVariable eventId: String,
+        @PathVariable sessionId: String,
+        request: WebRequest,
+    ): ResponseEntity<SeatMapResponse>? {
+        val session = sessionRef(eventId, sessionId)
+        if (request.checkNotModified(maps.version(session).toETag())) return null // Spring has already answered 304
 
-        if (ifNoneMatch != null && ifNoneMatch.removeSurrounding("\"") == etag) {
-            return ResponseEntity.status(HttpStatus.NOT_MODIFIED).eTag(etag).build()   // no body, ETag kept
-        }
-        return ResponseEntity.ok()
-            .eTag(etag)
-            .body(map.toResponse())
+        val map = maps.seatMap(session)
+        return ResponseEntity
+            .ok()
+            .eTag(map.version.toETag())
+            .body(map.toDto())
     }
 
-    /** Path values → domain type; a value that breaks its rules is a malformed request (400). */
-    private fun sessionOf(eventId: Long, sessionId: Long): SessionRef =
-        try {
-            SessionRef(eventId, sessionId)
-        } catch (ex: IllegalArgumentException) {
-            throw MalformedRequest(ex.message ?: "invalid session")
-        }
+    /** streamSeatMap: the event snapshot (the seat map) first, then one event seat for each change, and a heartbeat every 15 s. */
+    @GetMapping("/seat-stream", produces = [MediaType.TEXT_EVENT_STREAM_VALUE])
+    fun stream(
+        @PathVariable eventId: String,
+        @PathVariable sessionId: String,
+    ): SseEmitter = broadcaster.subscribe(sessionRef(eventId, sessionId))
+
+    /** The session of the path, as a domain type. */
+    private fun sessionRef(
+        eventId: String,
+        sessionId: String,
+    ) = SessionRef(eventId.toEventId("eventId"), sessionId.toSessionId("sessionId"))
 }

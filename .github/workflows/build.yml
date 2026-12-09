@@ -6,9 +6,10 @@ on:
   pull_request:
 
 jobs:
-  # ---------------- Kotlin / Spring Boot ----------------
-  kotlin:
-    name: ${{ matrix.service }}
+  # ================= Stage 1: lint, compile, architecture tests =================
+
+  kotlin-build:
+    name: ${{ matrix.service }} - lint and build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false            # a failing service does not stop the others
@@ -29,14 +30,13 @@ jobs:
             services/${{ matrix.service }}/*.gradle.kts
             services/${{ matrix.service }}/gradle/wrapper/gradle-wrapper.properties
 
-      - name: Build and test
+      - name: Lint, compile and architecture tests
         run: |
           chmod +x gradlew
           ./gradlew build --no-daemon
 
-  # ---------------- Rust / Axum ----------------
-  rust:
-    name: ${{ matrix.service }}
+  rust-build:
+    name: ${{ matrix.service }} - lint and build
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
@@ -56,8 +56,151 @@ jobs:
       - name: Format
         run: cargo fmt --check
 
-      - name: Lint
+      - name: Lint and compile
         run: cargo clippy --all-targets -- -D warnings
 
-      - name: Test
-        run: cargo test
+  # ================= Stage 2: unit tests =================
+
+  kotlin-unit-tests:
+    name: ${{ matrix.service }} - unit tests
+    needs: kotlin-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway, inventory-orders, payments, notifications]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            services/${{ matrix.service }}/*.gradle.kts
+            services/${{ matrix.service }}/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Unit tests
+        run: |
+          chmod +x gradlew
+          ./gradlew unitTest --no-daemon
+
+  rust-unit-tests:
+    name: ${{ matrix.service }} - unit tests
+    needs: rust-build
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [catalogue, ticketing]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    env:
+      SQLX_OFFLINE: "true"
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Unit tests
+        run: cargo unit-test
+
+  # ================= Stage 3: integration tests on PostgreSQL =================
+
+  kotlin-integration-tests:
+    name: ${{ matrix.service }} - integration tests
+    needs: kotlin-unit-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [gateway, inventory-orders, payments, notifications]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+          cache: gradle
+          cache-dependency-path: |
+            services/${{ matrix.service }}/*.gradle.kts
+            services/${{ matrix.service }}/gradle/wrapper/gradle-wrapper.properties
+
+      - name: Integration tests
+        run: |
+          chmod +x gradlew
+          ./gradlew integrationTest --no-daemon
+
+  rust-integration-tests:
+    name: ${{ matrix.service }} - integration tests
+    needs: rust-unit-tests
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        service: [catalogue, ticketing]
+    defaults:
+      run:
+        working-directory: services/${{ matrix.service }}
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - "5432:5432"
+        options: --health-cmd "pg_isready -U postgres" --health-interval 5s --health-timeout 3s --health-retries 10
+    env:
+      SQLX_OFFLINE: "true"
+      DATABASE_URL: postgres://postgres:postgres@localhost:5432/postgres   # sqlx::test creates a database per test
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Integration tests
+        run: cargo integration-test
+
+  # ================= Stage 4: end-to-end tests =================
+
+  e2e-tests:
+    name: end-to-end tests
+    needs: [kotlin-integration-tests, rust-integration-tests]
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: e2e
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "24"
+          cache: npm
+          cache-dependency-path: e2e/package-lock.json
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Install browser
+        run: npx playwright install --with-deps chromium
+
+      - name: End-to-end tests
+        run: bash run.sh
+
+  # ================= Result: the check required to merge into main =================
+
+  result:
+    name: build and tests passed
+    if: always()                  # also after a failure, to report it
+    needs: [kotlin-build, rust-build, kotlin-unit-tests, rust-unit-tests, kotlin-integration-tests, rust-integration-tests, e2e-tests]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Fail unless every job succeeded
+        if: contains(needs.*.result, 'failure') || contains(needs.*.result, 'cancelled') || contains(needs.*.result, 'skipped')
+        run: exit 1
