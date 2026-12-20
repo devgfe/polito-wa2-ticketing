@@ -13,7 +13,7 @@ We adopt a **ports and adapters** structure, split first **by feature** and then
 
 `domain` and `service` are the core of the feature; `handler` and `store` are around it, and depend on it, never the opposite. Every dependency therefore points towards the core.
 
-Configuration and error mapping stay at the root of the service. The code shared by several features is in `common`, split into the same four layers.
+Configuration, error mapping and observability stay at the root of the service. The code shared by several features is in `common`, split into the same four layers.
 
 The `orders` feature is used below as an example; every feature follows the same scheme.
 
@@ -31,6 +31,7 @@ it/polito/wa2/inventoryorders/
 ├── InventoryOrdersApplication.kt
 ├── config/      OrdersProperties.kt, SeatsProperties.kt, PaymentsProperties.kt, WiringConfig.kt
 ├── errors/      AppException.kt, ApiExceptionHandler.kt
+├── observability/  CorrelationId.kt
 ├── common/
 │   ├── domain/   CommonTypes.kt
 │   ├── handler/  CommonDtos.kt, AuthPlaceholder.kt

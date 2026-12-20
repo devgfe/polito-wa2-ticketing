@@ -42,7 +42,7 @@ Owned by Inventory & orders:
 
 ## Scheduled jobs
 
-Every replica runs both jobs. Each run claims its rows with `FOR UPDATE SKIP LOCKED`, so two replicas never work on the same row, and handles at most 500 rows in one transaction. If the database fails, the error is logged and the next run tries again.
+Every replica runs both jobs. Each run claims its rows with `FOR UPDATE SKIP LOCKED`, so two replicas never work on the same row, and handles at most 500 rows in one transaction. If the database fails, the error is logged and the next run tries again. Every run has its own correlation id (`correlation_id`) in its log records, as a request has.
 
 | Job | Runs every | What it does |
 |---|---|---|

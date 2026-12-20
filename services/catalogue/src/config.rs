@@ -7,6 +7,7 @@ pub struct Config {
     pub page_size_default: i64,
     pub page_size_max: i64,
     pub cors_origins: Vec<String>,
+    pub log_json: bool,
 }
 
 impl Config {
@@ -32,6 +33,7 @@ impl Config {
                 .filter(|o| !o.is_empty())
                 .map(String::from)
                 .collect(),
+            log_json: env_or("LOG_FORMAT", "text") == "json",
         };
 
         anyhow::ensure!(

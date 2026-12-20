@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Inventory & Orders API
-  version: 0.4.0
+  version: 0.5.0
 servers:
   - url: http://localhost:8080/api/v1
     description: API gateway.
@@ -12,6 +12,7 @@ paths:
   /events/{eventId}/sales:
     parameters:
       - $ref: "#/components/parameters/EventId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: getEventSales
       summary: Get the sales of an event
@@ -28,6 +29,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/EventId"
       - $ref: "#/components/parameters/SessionId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: getSeatMap
       summary: Get the seat map
@@ -46,6 +48,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/EventId"
       - $ref: "#/components/parameters/SessionId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: streamSeatMap
       summary: Stream the seat map
@@ -64,6 +67,7 @@ paths:
       - $ref: "#/components/parameters/SectorId"
       - $ref: "#/components/parameters/Row"
       - $ref: "#/components/parameters/SeatNumber"
+      - $ref: "#/components/parameters/CorrelationId"
     post:
       operationId: holdSeat
       summary: Hold a seat
@@ -104,6 +108,8 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /holds:
+    parameters:
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: listHolds
       summary: List my active holds
@@ -115,6 +121,8 @@ paths:
         "503": { $ref: "#/components/responses/Unavailable" }
 
   /orders:
+    parameters:
+      - $ref: "#/components/parameters/CorrelationId"
     post:
       operationId: createOrder
       summary: Create an order
@@ -146,6 +154,7 @@ paths:
   /orders/{orderId}:
     parameters:
       - $ref: "#/components/parameters/OrderId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: getOrder
       summary: Get an order
@@ -161,6 +170,7 @@ paths:
   /orders/{orderId}/cancellation:
     parameters:
       - $ref: "#/components/parameters/OrderId"
+      - $ref: "#/components/parameters/CorrelationId"
     post:
       operationId: cancelOrder
       summary: Cancel an order
@@ -248,6 +258,13 @@ components:
       in: query
       description: Page size. Absent, 20; above 200, lowered to 200.
       schema: { $ref: "#/components/schemas/PageLimit" }
+    CorrelationId:
+      name: X-Request-Id
+      in: header
+      description: >-
+        Correlation id chosen by the client, as a UUID; when it is missing or is not a UUID, a new one is used
+        in its place and returned in the X-Request-Id header of the response.
+      schema: { $ref: "#/components/schemas/CorrelationId" }
 
   headers:
     Location:
@@ -270,6 +287,14 @@ components:
       description: Private data that changes over time; no cache may store it.
       required: true
       schema: { type: string, const: no-store }
+    CorrelationId:
+      description: >-
+        Correlation id of the request, which is the one sent by the client in the X-Request-Id header or,
+        when the client sent none or sent a value that is not a UUID, a new UUID. Error responses also include it
+        in the correlationId field of the problem document, so that the client can report it and the log
+        records of that request can be found.
+      required: true
+      schema: { $ref: "#/components/schemas/CorrelationId" }
 
   requestBodies:
     OrderInput:
@@ -288,6 +313,7 @@ components:
       description: Sales of the event.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/EventSales" }
@@ -295,11 +321,14 @@ components:
       description: Seat map.
       headers:
         ETag: { $ref: "#/components/headers/SeatMapETag" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/SeatMap" }
     SeatStream:
       description: Server-sent events.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         text/event-stream:
           schema: { $ref: "#/components/schemas/SeatStreamEvent" }
@@ -308,6 +337,7 @@ components:
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
         ETag: { $ref: "#/components/headers/HoldETag" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Hold" }
@@ -317,6 +347,7 @@ components:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
         Location: { $ref: "#/components/headers/Location" }
         ETag: { $ref: "#/components/headers/HoldETag" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Hold" }
@@ -324,6 +355,7 @@ components:
       description: Active holds; seats in an order are not listed.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/HoldList" }
@@ -331,6 +363,7 @@ components:
       description: Order.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Order" }
@@ -339,6 +372,7 @@ components:
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
         Location: { $ref: "#/components/headers/Location" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Order" }
@@ -347,6 +381,7 @@ components:
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
         Location: { $ref: "#/components/headers/Location", description: "URI of the order, which shows the cancellation; a cancellation has no URI of its own." }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Order" }
@@ -354,44 +389,60 @@ components:
       description: Page of orders.
       headers:
         Cache-Control: { $ref: "#/components/headers/NoStore" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/OrderPage" }
     NoContent:
       description: Done, now or before.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
     NotModified:
       description: Seat map unchanged since If-None-Match.
       headers:
         ETag: { $ref: "#/components/headers/SeatMapETag" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
     BadRequest:
       description: >-
         The request cannot be read: the body is not JSON, a field is unknown or missing,
         a required parameter or header is missing, or a value is not of its base type (an integer that is not a number).
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
       description: Missing or invalid token.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
       description: Not allowed.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     NotFound:
       description: Not found.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Conflict:
       description: Conflicts with the current state.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     PreconditionFailed:
       description: The caller holds the seat with another token.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -399,6 +450,8 @@ components:
       description: >-
         The request can be read, but a value breaks the rules of its type: range, length or format.
         errors names that value; one value is reported at a time.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -408,6 +461,7 @@ components:
         The request was valid; send it again after Retry-After seconds.
       headers:
         Retry-After: { $ref: "#/components/headers/RetryAfter" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -437,6 +491,7 @@ components:
     Amount: { description: Decimal amount., type: string, pattern: '^\d+\.\d{2}$', examples: ["45.00"] }
     Currency: { description: ISO 4217 code., type: string, pattern: '^[A-Z]{3}$', examples: [EUR] }
     IdempotencyKey: { description: Idempotency key., type: string, format: uuid, examples: [3d2b1f0e-6c1a-4b7e-8f2d-9a0c4e5b6d71] }
+    CorrelationId: { description: Correlation id of a request., type: string, format: uuid, examples: [3f2a7c1e-9b4d-4e8a-a1f0-6c2d8e5b7a90] }
     Cursor: { description: Opaque page cursor; send back the nextCursor of the previous page., type: string, examples: [MjAyNi0xMS0yOFQxNzo1OToyOS43NTIyNDdafDI] }
     NextCursor: { description: Cursor of the next page; null on the last., type: [string, "null"], examples: [null] }
     PageLimit: { description: Page size., type: integer, minimum: 1, default: 20, examples: [20] }
@@ -690,6 +745,7 @@ components:
         status: { description: HTTP status., type: integer, examples: [409] }
         detail: { description: Explanation., type: string, examples: [Seat E14 is held by another customer.] }
         instance: { description: Request path., type: string, examples: [/api/v1/events/4711/sessions/1/seats/1/E/14/hold] }
+        correlationId: { $ref: "#/components/schemas/CorrelationId", description: "The same value returned in the X-Request-Id header, which leads to the log records of the failure." }
         code:
           description: "Stable error code (open enum)."
           type: string

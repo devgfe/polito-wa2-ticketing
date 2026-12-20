@@ -1,5 +1,6 @@
 package it.polito.wa2.inventoryorders.config
 
+import it.polito.wa2.inventoryorders.observability.correlationIdPropagation
 import org.springframework.context.annotation.Bean
 import org.springframework.context.annotation.Configuration
 import org.springframework.http.client.SimpleClientHttpRequestFactory
@@ -17,7 +18,7 @@ class WiringConfig {
     @Bean
     fun clock(): Clock = Clock.tick(Clock.systemUTC(), Duration.of(1, ChronoUnit.MICROS))
 
-    /** The client of Payments, for the synchronous call createPayment (ADR-0004). */
+    /** The client of Payments, for the synchronous call createPayment (ADR-0004). Payments receives the correlation id. */
     @Bean
     fun paymentsClient(props: PaymentsProperties): RestClient =
         RestClient
@@ -28,5 +29,6 @@ class WiringConfig {
                     setConnectTimeout(props.timeout) // time to open the connection
                     setReadTimeout(props.timeout) // time to wait for the answer
                 },
-            ).build()
+            ).requestInterceptor(correlationIdPropagation())
+            .build()
 }

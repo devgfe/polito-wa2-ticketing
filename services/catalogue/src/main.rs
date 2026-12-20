@@ -3,6 +3,7 @@ mod architecture;
 mod auth;
 mod common;
 mod config;
+mod correlation;
 mod error;
 mod events;
 mod venues;
@@ -18,10 +19,7 @@ use axum::{
     routing::get,
 };
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use tower_http::{
-    cors::{Any, CorsLayer},
-    trace::TraceLayer,
-};
+use tower_http::cors::{Any, CorsLayer};
 use tracing_subscriber::EnvFilter;
 
 use crate::config::Config;
@@ -65,9 +63,12 @@ impl FromRef<AppState> for PgPool {
 async fn main() -> anyhow::Result<()> {
     let config = Config::from_env()?;
 
-    tracing_subscriber::fmt()
-        .with_env_filter(EnvFilter::from_default_env())
-        .init();
+    let logs = tracing_subscriber::fmt().with_env_filter(EnvFilter::from_default_env());
+    if config.log_json {
+        logs.json().init();
+    } else {
+        logs.init();
+    }
 
     let pool = PgPoolOptions::new()
         .max_connections(10)
@@ -91,12 +92,12 @@ async fn main() -> anyhow::Result<()> {
         venues: VenueService::new(Arc::new(PgVenueRepository::new(pool.clone()))),
     };
 
-    let app = Router::new()
-        .route("/health", get(health))
+    let api = Router::new()
         .merge(events::handler::router())
-        .merge(venues::handler::router())
+        .merge(venues::handler::router());
+    let app = correlation::with_correlation(api)
+        .route("/health", get(health))
         .with_state(state)
-        .layer(TraceLayer::new_for_http())
         .layer(cors(&config)?);
 
     let listener = tokio::net::TcpListener::bind(("0.0.0.0", config.port)).await?;
