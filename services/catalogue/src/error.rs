@@ -5,8 +5,10 @@ use axum::{
     response::{IntoResponse, Response},
 };
 use serde::Serialize;
+use uuid::Uuid;
 
 use crate::common::Violation;
+use crate::correlation;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -121,6 +123,8 @@ struct Problem {
     detail: Option<String>,
     #[serde(skip_serializing_if = "Vec::is_empty")]
     errors: Vec<FieldError>,
+    #[serde(rename = "correlationId", skip_serializing_if = "Option::is_none")]
+    correlation_id: Option<Uuid>,
 }
 
 impl IntoResponse for AppError {
@@ -227,6 +231,7 @@ impl IntoResponse for AppError {
             code,
             detail,
             errors,
+            correlation_id: correlation::current(),
         };
 
         (
