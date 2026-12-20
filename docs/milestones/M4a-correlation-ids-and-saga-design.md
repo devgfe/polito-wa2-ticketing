@@ -4,11 +4,11 @@
 
 | Requirement | What we deliver | Decided in |
 |---|---|---|
-| Correlation ids on every hop | One identifier per user action, generated at the gateway, returned to the client, logged by every service, forwarded on every call, message and job, and stored with the order and the payment | [ADR-0009](../adr/0009-correlation-ids.md) |
+| Correlation ids on every hop | One identifier per user action: generated at the gateway, returned to the client, logged by the services that handle requests, forwarded on the calls between services and given to every job run. Messages and stored orders carry it from M4b, when they exist | [ADR-0009](../adr/0009-correlation-ids.md) |
 | Payment saga designed | The purchase as a saga orchestrated by Inventory & orders: states, deadlines, authorisation before capture, compensations, messages, webhooks, reconciliation | [ADR-0010](../adr/0010-payment-saga.md) |
 | Saga reviewed against the reference design | The comparison in §4 | this document |
 
-Messages are part of every hop, and the saga depends on them. This milestone therefore also implements the messaging that ADR-0004 decided but no service has yet: RabbitMQ, the envelope, outbox and inbox ([ADR-0008](../adr/0008-messaging.md)). M4b then builds the saga on it.
+Messages are part of every hop, and the saga depends on them. This milestone designs the messaging that ADR-0004 decided but no service has yet: RabbitMQ, the envelope, outbox and inbox ([ADR-0008](../adr/0008-messaging.md)). M4b implements it, together with the saga that uses it.
 
 The decisions of this milestone also change three earlier ADRs:
 
@@ -25,15 +25,18 @@ Every hop of the platform, and how the identifier crosses it:
 | Hop | How the identifier crosses it | In M4a |
 |---|---|---|
 | Client → gateway | `X-Request-Id`, kept if it is a UUID, otherwise generated | yes |
-| Gateway → Catalogue, Inventory & orders, Ticketing, Payments (webhook) | `X-Request-Id` header | yes |
-| Inventory & orders → Payments (`createPayment`) | `X-Request-Id` header, stored as `psp_operation.correlation_id` | header yes; column with `createPayment` in M4b |
+| Gateway → Catalogue, Inventory & orders | `X-Request-Id` header | yes |
+| Gateway → Ticketing, Payments (webhook) | `X-Request-Id` header | not yet: Payments in M4b, with the webhook; Ticketing when its endpoints are built, after M4b |
+| Inventory & orders → Payments (`createPayment`) | `X-Request-Id` header, stored as `psp_operation.correlation_id` | header sent; read and stored by Payments in M4b |
 | Response to the client | `X-Request-Id` header and `correlationId` in problem documents | yes |
-| Order | `orders.correlation_id`, written by `createOrder` | yes |
-| Outbox → broker → consumer | `correlationId` and `causationId` in the envelope and in the `outbox` table | yes, in Inventory & orders and Payments |
-| Jobs | a new identifier per run; the identifier of the order when the job acts on one | yes, for the jobs of Inventory & orders |
+| Order | `orders.correlation_id`, written by `createOrder` | M4b, with the saga |
+| Outbox → broker → consumer | `correlationId` and `causationId` in the envelope and in the `outbox` table | M4b, with the messaging |
+| Jobs | a new identifier per run; the identifier of the order when the job acts on one | new identifier: yes, for the jobs of Inventory & orders; identifier of the order: M4b, with `PaymentDeadlineJob` |
 | Payments → PayPal | logged before and after each call | M4b, with the sandbox |
 | PayPal webhook → Payments | the identifier of the payment, found from the PayPal ids | M4b, with the sandbox |
 | Catalogue → Inventory & orders, Ticketing; Ticketing → Notifications | envelope, as above | with those flows, after M4b |
+
+The cancellation of a paid order, through every hop. The part after the response (outbox, broker, Payments) comes with the messaging in M4b:
 
 ```mermaid
 sequenceDiagram
@@ -110,60 +113,23 @@ stateDiagram-v2
 | Webhooks signed with an HMAC | PayPal signs with a certificate | It is the scheme of PayPal. The rules stay the same: raw body, time window, deduplication by event id |
 | A card provider with a 3-D Secure challenge as the asynchronous interruption | The approval on the PayPal page | Same role: the saga waits in PENDING_PAYMENT and the outcome arrives as a webhook |
 
-## 6. Plan
+## 6. Left to M4b
 
-### Pull requests
+The messaging of ADR-0008, which the saga needs:
 
-| PR | Branch | Content |
-|---|---|---|
-| 1 | `docs/m4a-design` | ADR-0008, ADR-0009, ADR-0010, changes to ADR-0003, ADR-0004, ADR-0005, this document |
-| 2 | `feat/m4a-contracts` | OpenAPI changes and message schemas (tasks C1–C4) |
-| 3 | `feat/correlation-ids` | Tasks K1–K8 |
-| 4 | `feat/messaging` | Tasks M1–M8 |
+- RabbitMQ in `docker-compose.yaml`, with the exchanges, queues and dead-letter queues;
+- `outbox` and `inbox` in Inventory & orders and Payments, with the relay and the cleanup jobs;
+- the JSON Schemas of the messages in `contracts/messages/`, with an example each, validated in CI.
 
-PR 2 depends on PR 1, and PRs 3 and 4 depend on PR 2. PRs 3 and 4 can be developed in parallel: they meet only in the identifiers that the outbox reads from the context: task M4 reads the MDC that task K2 fills.
+The correlation ids of ADR-0009 that need the saga, the messaging or new endpoints:
 
-### Contracts
-
-| # | Task | Done when |
-|---|---|---|
-| C1 | All four OpenAPI documents: `X-Request-Id` as optional request header and as response header, `correlationId` in `Problem` | Catalogue 0.3.0, Inventory & orders 0.5.0, Ticketing 0.3.0; the OpenAPI check passes |
-| C2 | Payments: `expiresAt` required in `PaymentInput`, `VOIDED` in `PaymentStatus`, `PAYMENT_DECLINED` and `PAYMENT_EXPIRED` as failure reasons | Payments 0.2.0 (breaking, its only client is Inventory & orders) |
-| C3 | `contracts/messages/`: JSON Schema of the envelope and of `order.cancelled`, `order.paid`, `payment.capture`, `payment.void`, `payment.authorized`, `payment.captured`, `payment.voided`, `payment.failed`, each with an example | One schema and one example per type, version 1 |
-| C4 | CI job that validates every example against its schema | The job fails on an example that does not match |
-
-### Correlation ids
-
-| # | Service | Task | Done when |
-|---|---|---|---|
-| K1 | all | Structured logs: JSON in Docker, readable text locally (`logging.structured.format.console` in Kotlin, JSON layer of `tracing-subscriber` in Rust) | `docker compose logs` shows one JSON object per record, with `correlation_id` |
-| K2 | Gateway, Inventory & orders, Payments, Notifications | Servlet filter: reads or generates the identifier, MDC, response header | Unit tests: valid UUID kept, missing or invalid replaced, header in the response |
-| K3 | Catalogue, Ticketing | `SetRequestIdLayer`, `PropagateRequestIdLayer` and `TraceLayer` with `x-request-id` | Same tests as K2 |
-| K4 | all | `correlationId` in every problem document | Tests of the error handlers |
-| K5 | Inventory & orders | Interceptor of the `RestClient` of Payments that forwards the header | Integration test with a stub of Payments that checks the header |
-| K6 | Inventory & orders | Migration `orders.correlation_id`, written by `createOrder`; a retry logs `order_correlation_id` | Integration test of `createOrder` |
-| K7 | Inventory & orders | `ExpiredHoldsJob` and `ExpiredKeysJob` start each run with a new identifier | Test of the jobs |
-| K8 | e2e | The tests check `X-Request-Id` in responses and problem documents; `run.sh` checks that one request is logged with the same identifier by the gateway and by the service | The e2e run passes |
-
-### Messaging
-
-| # | Service | Task | Done when |
-|---|---|---|---|
-| M1 | infrastructure | RabbitMQ in `docker-compose.yaml` (quorum queues, management console), with healthcheck; services that publish or consume depend on it | `docker compose up` starts it healthy; the README lists its ports |
-| M2 | Inventory & orders, Payments | Migrations `outbox` and `inbox` | Flyway applies them; the logical schemas in the READMEs are updated |
-| M3 | Inventory & orders, Payments | Declaration of exchanges, queues, dead-letter queues and bindings at startup | The management console shows them after a start from scratch |
-| M4 | Inventory & orders | Port `Outbox`, adapter that builds the envelope with the identifiers of the context | Unit test: the envelope has every field, with the identifiers of the request |
-| M5 | Inventory & orders | `OutboxRelayJob` (every 500 ms, 100 rows, `SKIP LOCKED`, publisher confirms) and cleanup job | Integration test with RabbitMQ in Testcontainers: a row is published once, then marked; with the broker stopped, the row waits and is published when it comes back |
-| M6 | Inventory & orders | `cancelOrder` writes `order.cancelled` in the outbox, in its transaction | Integration test: a cancelled order has its row; a rolled-back cancellation has none |
-| M7 | Payments | Consumer of `order.cancelled`: inbox, MDC from the envelope, retries and dead-letter queue. The refund itself comes with the sandbox in M4b | Integration test: the same message delivered twice is applied once; a message that always fails ends in the dead-letter queue; the records carry the `correlationId` of the envelope |
-| M8 | e2e | `e2e/test-data.sql` gets a PAID order, since no order can be paid before M4b. The test cancels it through the gateway, and `run.sh` checks that Payments logs `order.cancelled` with the identifier of the request | The e2e run passes |
-
-Catalogue, Ticketing and Notifications get the same messaging pieces when their flows are built (copies of the catalogue, ticket issuance, e-mails). The envelope and the schemas of C3 are already shared, so nothing has to be decided again.
-
-## 7. Left to M4b
+- `orders.correlation_id`, written by `createOrder`, and the retry logged with `order_correlation_id`;
+- `correlationId` and `causationId` in the envelope;
+- the identifier in Payments and Ticketing, with their endpoints and their OpenAPI documents.
 
 The implementation of ADR-0010:
 
+- the Payments API: `expiresAt` required in `PaymentInput`, `VOIDED` among the states of a payment, `PAYMENT_DECLINED` and `PAYMENT_EXPIRED` as failure reasons;
 - migrations: `saga_state`, `saga_deadline`, `saga_attempts` in `orders`; `psp_operation.correlation_id`, `webhook_inbox` and the status `VOIDED` in Payments;
 - `createOrder` in three steps around `createPayment`, and the retry that continues an order still CREATED;
 - `PaymentDeadlineJob` and the handlers of the events of Payments in Inventory & orders;
