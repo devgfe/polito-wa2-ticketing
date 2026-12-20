@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Catalogue API
-  version: 0.2.0
+  version: 0.3.0
 servers:
   - url: http://localhost:8080/api/v1
     description: API gateway.
@@ -10,6 +10,8 @@ security:
 
 paths:
   /venues:
+    parameters:
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: listVenues
       summary: List venues
@@ -37,6 +39,7 @@ paths:
   /venues/{venueId}:
     parameters:
       - $ref: "#/components/parameters/VenueId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: getVenue
       summary: Get a venue
@@ -69,6 +72,8 @@ paths:
         "409": { $ref: "#/components/responses/Conflict" }
 
   /events:
+    parameters:
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: listEvents
       summary: List and search events
@@ -96,6 +101,7 @@ paths:
   /events/{eventId}:
     parameters:
       - $ref: "#/components/parameters/EventId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: getEvent
       summary: Get an event
@@ -130,6 +136,7 @@ paths:
   /events/{eventId}/publication:
     parameters:
       - $ref: "#/components/parameters/EventId"
+      - $ref: "#/components/parameters/CorrelationId"
     post:
       operationId: publishEvent
       summary: Publish an event
@@ -145,6 +152,7 @@ paths:
   /events/{eventId}/sessions:
     parameters:
       - $ref: "#/components/parameters/EventId"
+      - $ref: "#/components/parameters/CorrelationId"
     post:
       operationId: createSession
       summary: Create a session
@@ -161,6 +169,7 @@ paths:
     parameters:
       - $ref: "#/components/parameters/EventId"
       - $ref: "#/components/parameters/SessionId"
+      - $ref: "#/components/parameters/CorrelationId"
     get:
       operationId: getSession
       summary: Get a session
@@ -197,6 +206,7 @@ paths:
       - $ref: "#/components/parameters/EventId"
       - $ref: "#/components/parameters/SessionId"
       - $ref: "#/components/parameters/PriceTierId"
+      - $ref: "#/components/parameters/CorrelationId"
     patch:
       operationId: updatePriceTier
       summary: Update a price tier
@@ -258,12 +268,27 @@ components:
       in: query
       description: Page size, at most 200.
       schema: { $ref: "#/components/schemas/PageLimit" }
+    CorrelationId:
+      name: X-Request-Id
+      in: header
+      description: >-
+        Correlation id chosen by the client, as a UUID; when it is missing or is not a UUID, a new one is used
+        in its place and returned in the X-Request-Id header of the response.
+      schema: { $ref: "#/components/schemas/CorrelationId" }
 
   headers:
     Location:
       description: URI of the created resource.
       required: true
       schema: { type: string, format: uri-reference }
+    CorrelationId:
+      description: >-
+        Correlation id of the request, which is the one sent by the client in the X-Request-Id header or,
+        when the client sent none or sent a value that is not a UUID, a new UUID. Error responses also include it
+        in the correlationId field of the problem document, so that the client can report it and the log
+        records of that request can be found.
+      required: true
+      schema: { $ref: "#/components/schemas/CorrelationId" }
 
   requestBodies:
     VenueInput:
@@ -305,6 +330,8 @@ components:
   responses:
     Venue:
       description: Venue.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Venue" }
@@ -312,16 +339,21 @@ components:
       description: Venue created.
       headers:
         Location: { $ref: "#/components/headers/Location" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Venue" }
     VenuePage:
       description: Page of venues.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/VenuePage" }
     Event:
       description: Event.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Event" }
@@ -329,16 +361,21 @@ components:
       description: Event created as a draft.
       headers:
         Location: { $ref: "#/components/headers/Location" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Event" }
     EventPage:
       description: Page of events.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/EventPage" }
     Publication:
       description: Event already published.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Publication" }
@@ -346,11 +383,14 @@ components:
       description: Event published.
       headers:
         Location: { $ref: "#/components/headers/Location" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Publication" }
     Session:
       description: Session.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Session" }
@@ -358,43 +398,60 @@ components:
       description: Session created.
       headers:
         Location: { $ref: "#/components/headers/Location" }
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/Session" }
     PriceTier:
       description: Price tier.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/json:
           schema: { $ref: "#/components/schemas/PriceTier" }
     NoContent:
       description: Done, now or before.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
     BadRequest:
       description: Malformed request.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Unauthorized:
       description: Missing or invalid token.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Forbidden:
       description: Not allowed.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     NotFound:
       description: Not found.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Conflict:
       description: Conflicts with the current state.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
     Unprocessable:
       description: Invalid field.
+      headers:
+        X-Request-Id: { $ref: "#/components/headers/CorrelationId" }
       content:
         application/problem+json:
           schema: { $ref: "#/components/schemas/Problem" }
@@ -421,6 +478,7 @@ components:
     Cursor: { description: Opaque page cursor., type: string, examples: [eyJpZCI6IjQ3MTEifQ] }
     NextCursor: { description: Cursor of the next page; null on the last., type: [string, "null"], examples: [null] }
     PageLimit: { description: Page size., type: integer, minimum: 1, default: 20, examples: [20] }
+    CorrelationId: { description: Correlation id of a request., type: string, format: uuid, examples: [3f2a7c1e-9b4d-4e8a-a1f0-6c2d8e5b7a90] }
 
     Money:
       description: Amount of money.
@@ -701,6 +759,7 @@ components:
         status: { description: HTTP status., type: integer, examples: [404] }
         detail: { description: Explanation., type: string, examples: [Event 4711 does not exist.] }
         instance: { description: Request path., type: string, examples: [/api/v1/events/4711] }
+        correlationId: { $ref: "#/components/schemas/CorrelationId", description: "The same value returned in the X-Request-Id header, which leads to the log records of the failure." }
         code:
           description: "Stable error code (open enum)."
           type: string

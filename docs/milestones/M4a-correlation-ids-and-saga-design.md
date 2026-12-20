@@ -24,10 +24,10 @@ Every hop of the platform, and how the identifier crosses it:
 
 | Hop | How the identifier crosses it | In M4a |
 |---|---|---|
-| Client → gateway | `X-Correlation-Id`, kept if it is a UUID, otherwise generated | yes |
-| Gateway → Catalogue, Inventory & orders, Ticketing, Payments (webhook) | `X-Correlation-Id` header | yes |
-| Inventory & orders → Payments (`createPayment`) | `X-Correlation-Id` header, stored as `psp_operation.correlation_id` | header yes; column with `createPayment` in M4b |
-| Response to the client | `X-Correlation-Id` header and `correlationId` in problem documents | yes |
+| Client → gateway | `X-Request-Id`, kept if it is a UUID, otherwise generated | yes |
+| Gateway → Catalogue, Inventory & orders, Ticketing, Payments (webhook) | `X-Request-Id` header | yes |
+| Inventory & orders → Payments (`createPayment`) | `X-Request-Id` header, stored as `psp_operation.correlation_id` | header yes; column with `createPayment` in M4b |
+| Response to the client | `X-Request-Id` header and `correlationId` in problem documents | yes |
 | Order | `orders.correlation_id`, written by `createOrder` | yes |
 | Outbox → broker → consumer | `correlationId` and `causationId` in the envelope and in the `outbox` table | yes, in Inventory & orders and Payments |
 | Jobs | a new identifier per run; the identifier of the order when the job acts on one | yes, for the jobs of Inventory & orders |
@@ -45,11 +45,11 @@ sequenceDiagram
     participant PAY as Payments
 
     C->>GW: POST /orders/70412/cancellation
-    GW->>GW: no X-Correlation-Id: generates 3c9f…
-    GW->>INV: X-Correlation-Id: 3c9f…
+    GW->>GW: no X-Request-Id: generates 3c9f…
+    GW->>INV: X-Request-Id: 3c9f…
     INV->>INV: order CANCELLED + outbox row (correlation_id 3c9f…)
-    INV-->>GW: 201, X-Correlation-Id: 3c9f…
-    GW-->>C: 201, X-Correlation-Id: 3c9f…
+    INV-->>GW: 201, X-Request-Id: 3c9f…
+    GW-->>C: 201, X-Request-Id: 3c9f…
     INV->>MQ: order.cancelled (correlationId 3c9f…, causationId 3c9f…)
     MQ->>PAY: order.cancelled
     PAY->>PAY: inbox, logs with correlation_id 3c9f…
@@ -127,7 +127,7 @@ PR 2 depends on PR 1, and PRs 3 and 4 depend on PR 2. PRs 3 and 4 can be develop
 
 | # | Task | Done when |
 |---|---|---|
-| C1 | All four OpenAPI documents: `X-Correlation-Id` as optional request header and as response header, `correlationId` in `Problem` | Catalogue 0.3.0, Inventory & orders 0.5.0, Ticketing 0.3.0; the OpenAPI check passes |
+| C1 | All four OpenAPI documents: `X-Request-Id` as optional request header and as response header, `correlationId` in `Problem` | Catalogue 0.3.0, Inventory & orders 0.5.0, Ticketing 0.3.0; the OpenAPI check passes |
 | C2 | Payments: `expiresAt` required in `PaymentInput`, `VOIDED` in `PaymentStatus`, `PAYMENT_DECLINED` and `PAYMENT_EXPIRED` as failure reasons | Payments 0.2.0 (breaking, its only client is Inventory & orders) |
 | C3 | `contracts/messages/`: JSON Schema of the envelope and of `order.cancelled`, `order.paid`, `payment.capture`, `payment.void`, `payment.authorized`, `payment.captured`, `payment.voided`, `payment.failed`, each with an example | One schema and one example per type, version 1 |
 | C4 | CI job that validates every example against its schema | The job fails on an example that does not match |
@@ -138,12 +138,12 @@ PR 2 depends on PR 1, and PRs 3 and 4 depend on PR 2. PRs 3 and 4 can be develop
 |---|---|---|---|
 | K1 | all | Structured logs: JSON in Docker, readable text locally (`logging.structured.format.console` in Kotlin, JSON layer of `tracing-subscriber` in Rust) | `docker compose logs` shows one JSON object per record, with `correlation_id` |
 | K2 | Gateway, Inventory & orders, Payments, Notifications | Servlet filter: reads or generates the identifier, MDC, response header | Unit tests: valid UUID kept, missing or invalid replaced, header in the response |
-| K3 | Catalogue, Ticketing | `SetRequestIdLayer`, `PropagateRequestIdLayer` and `TraceLayer` with `x-correlation-id` | Same tests as K2 |
+| K3 | Catalogue, Ticketing | `SetRequestIdLayer`, `PropagateRequestIdLayer` and `TraceLayer` with `x-request-id` | Same tests as K2 |
 | K4 | all | `correlationId` in every problem document | Tests of the error handlers |
 | K5 | Inventory & orders | Interceptor of the `RestClient` of Payments that forwards the header | Integration test with a stub of Payments that checks the header |
 | K6 | Inventory & orders | Migration `orders.correlation_id`, written by `createOrder`; a retry logs `order_correlation_id` | Integration test of `createOrder` |
 | K7 | Inventory & orders | `ExpiredHoldsJob` and `ExpiredKeysJob` start each run with a new identifier | Test of the jobs |
-| K8 | e2e | The tests check `X-Correlation-Id` in responses and problem documents; `run.sh` checks that one request is logged with the same identifier by the gateway and by the service | The e2e run passes |
+| K8 | e2e | The tests check `X-Request-Id` in responses and problem documents; `run.sh` checks that one request is logged with the same identifier by the gateway and by the service | The e2e run passes |
 
 ### Messaging
 
