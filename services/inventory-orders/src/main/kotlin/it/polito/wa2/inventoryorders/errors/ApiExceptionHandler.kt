@@ -1,6 +1,8 @@
 package it.polito.wa2.inventoryorders.errors
 
+import it.polito.wa2.inventoryorders.observability.CORRELATION_ID_KEY
 import org.slf4j.LoggerFactory
+import org.slf4j.MDC
 import org.springframework.dao.DataAccessResourceFailureException
 import org.springframework.dao.TransientDataAccessException
 import org.springframework.http.HttpHeaders
@@ -108,7 +110,10 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
         return respond(500, "internal_error", "Internal error", "an unexpected error occurred", HttpHeaders(), null)
     }
 
-    /** One problem document, with the fields that openapi.yaml requires: type, title, status, detail, code. */
+    /**
+     * One problem document, with the fields that openapi.yaml requires: type, title, status, detail, code.
+     * correlationId is the correlation id of the request: the same as in the log records of the failure.
+     */
     private fun respond(
         status: Int,
         code: String,
@@ -123,6 +128,7 @@ class ApiExceptionHandler : ResponseEntityExceptionHandler() {
                 this.title = title
                 setProperty("code", code)
                 if (errors != null) setProperty("errors", errors)
+                MDC.get(CORRELATION_ID_KEY)?.let { setProperty("correlationId", it) }
             }
         return ResponseEntity.status(status).headers(headers).body(body)
     }

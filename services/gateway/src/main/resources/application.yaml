@@ -34,6 +34,10 @@ spring:
               predicates:
                 - Path=/api/v1/paypal/webhooks
 
+logging:
+  pattern:
+    correlation: "[%X{correlation_id:-}] "    # the correlation id (X-Request-Id) in every log record
+
 management:
   endpoints:
     web:
