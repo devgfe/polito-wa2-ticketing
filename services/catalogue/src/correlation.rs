@@ -9,7 +9,7 @@ use tower_http::trace::{DefaultOnResponse, TraceLayer};
 use tracing::{Level, Span};
 use uuid::Uuid;
 
-const HEADER: &str = "x-correlation-id";
+const HEADER: &str = "x-request-id";
 
 tokio::task_local! {
     static CURRENT: Uuid;

@@ -16,9 +16,9 @@ Today no service generates, forwards or logs such an identifier. The Rust servic
 ## Decision
 
 ### The identifier
-- **Header:** `X-Correlation-Id`. Its value is a UUID, written in lowercase.
+- **Header:** `X-Request-Id`, the name used in the course. Its value is a UUID, written in lowercase. In logs, messages and problem documents the same value is called correlation id.
 - **Generated at the edge.** The gateway keeps the value sent by the client only if it is a valid UUID, otherwise it generates a new one, and it forwards the request with the header. Every service applies the same rule to the requests that reach it, so a request that does not come through the gateway (a test, a call between services) still gets an identifier.
-- **Returned to the client** in the `X-Correlation-Id` header of every response, and in the `correlationId` field of every problem document. A customer or a tester who reports an error can quote it.
+- **Returned to the client** in the `X-Request-Id` header of every response, and in the `correlationId` field of every problem document. A customer or a tester who reports an error can quote it.
 - **Forwarded** on every call to another service, in every message the request produces, and to the jobs that continue its work.
 
 ### In logs
@@ -54,7 +54,7 @@ The envelope (ADR-0008) has `correlationId` and `causationId`. The `outbox` tabl
 
 | Hop | Kotlin (gateway, Inventory & orders, Payments, Notifications) | Rust (Catalogue, Ticketing) |
 |---|---|---|
-| Incoming request | a servlet filter, first in the chain: reads or generates the identifier, puts it in the MDC, sets the response header, clears the MDC at the end | `SetRequestIdLayer` with header `x-correlation-id` and a UUID generator that also replaces invalid values, `PropagateRequestIdLayer` for the response, and a `TraceLayer` whose span has the `correlation_id` field |
+| Incoming request | a servlet filter, first in the chain: reads or generates the identifier, puts it in the MDC, sets the response header, clears the MDC at the end | `SetRequestIdLayer` with header `x-request-id` and a UUID generator that also replaces invalid values, `PropagateRequestIdLayer` for the response, and a `TraceLayer` whose span has the `correlation_id` field |
 | Outgoing call | an interceptor of the `RestClient`, which copies the identifier from the MDC to the header | the header set from the span of the request |
 | Problem documents | the exception handler adds `correlationId` | the error type adds `correlationId` |
 | Messages and jobs | the listener and the job set and clear the MDC | the consumer and the job open a span with the fields |
@@ -71,5 +71,5 @@ The envelope (ADR-0008) has `correlationId` and `causationId`. The `outbox` tabl
 - `+` The identifier in an error response leads straight to the records that explain it.
 - `+` `causation_id` shows which request, message or job produced each step.
 - `-` New columns: `orders.correlation_id`, `psp_operation.correlation_id`, `outbox.correlation_id`, `outbox.causation_id`.
-- `-` The OpenAPI documents get the `X-Correlation-Id` header and the `correlationId` field of the problem document: a minor version for each of them.
+- `-` The OpenAPI documents get the `X-Request-Id` header and the `correlationId` field of the problem document: a minor version for each of them.
 - `-` A thread or task that loses the context writes records without the identifier, and nothing fails. The integration tests check that the records of a request, a message and a job carry the expected identifier.
