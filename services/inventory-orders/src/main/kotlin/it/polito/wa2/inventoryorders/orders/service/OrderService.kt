@@ -79,6 +79,7 @@ class OrderService(
     private val customerLock: CustomerLock,
     private val clock: Clock,
     private val props: OrdersProperties,
+    private val paymentSagaManager: PaymentSagaManager,
 ) {
     /** A new PENDING order with seats held by the customer, or the order already created with this key. */
     @Transactional
@@ -126,7 +127,8 @@ class OrderService(
             )
         val order = orders.create(draft, key, requestHash, now.plus(props.idempotencyKeyTtl))
 
-        // TODO(saga): call createPayment outside this transaction and store the PayPal link (ADR-0004, ADR-0005)
+        // Initiate the payment saga
+        paymentSagaManager.createOrder(order.id.value, order.totalAmount, "Order payment for session ${input.session.sessionId}")
         return order
     }
 

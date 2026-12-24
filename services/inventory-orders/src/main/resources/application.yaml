@@ -23,6 +23,13 @@ spring:
     open-in-view: false                    # no database access while the response is written
     hibernate:
       ddl-auto: validate                   # Flyway owns the schema: Hibernate only checks it
+  rabbitmq:
+    host: ${RABBITMQ_HOST:localhost}       # development values only
+    port: ${RABBITMQ_PORT:5672}
+    username: ${RABBITMQ_USERNAME:guest}
+    password: ${RABBITMQ_PASSWORD:guest-dev-secret}
+    publisher-confirm-type: correlated     # the relay waits for the confirmation of the broker (ADR-0008)
+    publisher-returns: true                 # a command that no queue accepts comes back to the publisher
 
 logging:
   pattern:
@@ -50,3 +57,10 @@ seats:
 orders:
   idempotency-key-ttl: 24h          # ADR-0005
   refund-window: 48h                # ADR-0005
+
+messaging:
+  command-types:                    # the types of this service that are commands (ADR-0008)
+    - payment.capture
+    - payment.void
+  confirm-timeout: 30s
+  retention: 7d                    # ADR-0008

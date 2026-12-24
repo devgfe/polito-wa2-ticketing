@@ -20,6 +20,16 @@ spring:
     open-in-view: false                    # L17
     hibernate:
       ddl-auto: validate                   # L20: Flyway owns the schema
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: guest
+    password: guest
+
+paypal:
+  client-id: ${PAYPAL_CLIENT_ID}
+  client-secret: ${PAYPAL_CLIENT_SECRET}
+  base-url: https://api.sandbox.paypal.com
 
 management:
   endpoints:

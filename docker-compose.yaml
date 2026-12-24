@@ -51,6 +51,22 @@ services:
       retries: 30
       start_period: 10s
 
+  rabbitmq:
+    image: rabbitmq:4-management
+    environment:
+      RABBITMQ_DEFAULT_USER: guest
+      RABBITMQ_DEFAULT_PASS: guest-dev-secret
+    ports:
+      - "5672:5672"          # AMQP
+      - "15672:15672"       # management console: http://localhost:15672 (guest / guest-dev-secret)
+    volumes:
+      - rabbitmqdata:/var/lib/rabbitmq
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   rustfs:
     image: rustfs/rustfs:1.0.7
     environment:
@@ -115,8 +131,13 @@ services:
       PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/inventory_orders
       PAYMENTS_URL: http://payments:8080
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest-dev-secret
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
       payments:
         condition: service_started
@@ -131,8 +152,13 @@ services:
     environment:
       PORT: 8080
       SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/payments
+      SPRING_RABBITMQ_HOST: rabbitmq
+      SPRING_RABBITMQ_USERNAME: guest
+      SPRING_RABBITMQ_PASSWORD: guest-dev-secret
     depends_on:
       postgres:
+        condition: service_healthy
+      rabbitmq:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "curl", "-fs", "http://localhost:8080/actuator/health/readiness"]
@@ -186,3 +212,4 @@ services:
 volumes:
   pgdata:
   rustfsdata:
+  rabbitmqdata:

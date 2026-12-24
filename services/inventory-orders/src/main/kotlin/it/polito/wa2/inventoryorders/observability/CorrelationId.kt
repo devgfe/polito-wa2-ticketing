@@ -17,6 +17,9 @@ const val REQUEST_ID_HEADER = "X-Request-Id"
 /** Key of the correlation id in the MDC: logging.pattern.correlation writes it in every log record. */
 const val CORRELATION_ID_KEY = "correlation_id"
 
+/** Key of the causation id in the MDC: what caused the current work, while handling a message or a job (ADR-0009). */
+const val CAUSATION_ID_KEY = "causation_id"
+
 /** Correlation id of a request or of a job run: a UUID. */
 data class CorrelationId(
     val value: UUID,
@@ -70,6 +73,22 @@ inline fun <T> withNewCorrelationId(block: () -> T): T {
         return block()
     } finally {
         MDC.remove(CORRELATION_ID_KEY)
+    }
+}
+
+/**
+ * Runs the handling of a message with the identifiers of the message in the log context (ADR-0009):
+ * the correlation id of the action, and the id of the message that caused it. The context is cleared
+ * afterwards, so the thread is not left with the identifiers of a finished message.
+ */
+inline fun <T> withCorrelation(correlationId: UUID, causationId: UUID, block: () -> T): T {
+    MDC.put(CORRELATION_ID_KEY, correlationId.toString())
+    MDC.put(CAUSATION_ID_KEY, causationId.toString())
+    try {
+        return block()
+    } finally {
+        MDC.remove(CORRELATION_ID_KEY)
+        MDC.remove(CAUSATION_ID_KEY)
     }
 }
 

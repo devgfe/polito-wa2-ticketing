@@ -166,6 +166,21 @@ jobs:
       - name: Integration tests
         run: cargo integration-test
 
+  message-contracts:
+    name: message contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate the examples against their schemas
+        run: |
+          python3 -m pip install jsonschema
+          python3 contracts/validate.py
+
   # ================= Stage 4: end-to-end tests =================
 
   e2e-tests:
@@ -198,7 +213,7 @@ jobs:
   result:
     name: build and tests passed
     if: always()                  # also after a failure, to report it
-    needs: [kotlin-build, rust-build, kotlin-unit-tests, rust-unit-tests, kotlin-integration-tests, rust-integration-tests, e2e-tests]
+    needs: [kotlin-build, rust-build, kotlin-unit-tests, rust-unit-tests, kotlin-integration-tests, rust-integration-tests, message-contracts, e2e-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

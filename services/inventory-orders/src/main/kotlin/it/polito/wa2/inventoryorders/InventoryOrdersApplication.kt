@@ -1,5 +1,6 @@
 package it.polito.wa2.inventoryorders
 
+import it.polito.wa2.inventoryorders.config.MessagingProperties
 import it.polito.wa2.inventoryorders.config.OrdersProperties
 import it.polito.wa2.inventoryorders.config.PaymentsProperties
 import it.polito.wa2.inventoryorders.config.SeatsProperties
@@ -10,7 +11,12 @@ import org.springframework.scheduling.annotation.EnableScheduling
 
 @SpringBootApplication
 @EnableScheduling
-@EnableConfigurationProperties(PaymentsProperties::class, SeatsProperties::class, OrdersProperties::class)
+@EnableConfigurationProperties(
+    PaymentsProperties::class,
+    SeatsProperties::class,
+    OrdersProperties::class,
+    MessagingProperties::class,
+)
 class InventoryOrdersApplication
 
 fun main(args: Array<String>) {
