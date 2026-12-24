@@ -1,0 +1,74 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "order.cancelled, v1",
+  "description": "Event (ADR-0008, ADR-0010): Inventory & orders tells Payments, Ticketing and Notifications that a paid order was cancelled by the customer. Payments refunds the capture (a new operation, the payment is never deleted, ADR-0005), Ticketing invalidates the tickets, and Notifications sends the e-mail (ADR-0004).",
+  "type": "object",
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUIDv7, unique id of the message (ADR-0008)."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the change happened in the producer (ADR-0008)."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The user action the message belongs to (ADR-0009)."
+    },
+    "causationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "What caused this message (ADR-0009)."
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "The id of the order, so the messages of one object stay together (ADR-0008)."
+    },
+    "type": {
+      "const": "order.cancelled"
+    },
+    "version": {
+      "const": 1
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "cancelledAt": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "reason": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 255
+        }
+      },
+      "required": [
+        "orderId",
+        "cancelledAt",
+        "reason"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "messageId",
+    "type",
+    "version",
+    "occurredAt",
+    "correlationId",
+    "causationId",
+    "key",
+    "payload"
+  ],
+  "additionalProperties": false
+}

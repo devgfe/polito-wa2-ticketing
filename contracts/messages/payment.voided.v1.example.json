@@ -1,0 +1,13 @@
+{
+  "messageId": "01939a73-12cc-7d4f-b3a9-7c1e5d0f8b42",
+  "type": "payment.voided",
+  "version": 1,
+  "occurredAt": "2026-12-18T10:02:13.512Z",
+  "correlationId": "3c9f2a71-8d4e-4b0f-a6c2-5e1d7f9b3a84",
+  "causationId": "01939a6f-8f2b-71c3-9a0d-4e6b2c8f1a55",
+  "key": "70412",
+  "payload": {
+    "orderId": "70412",
+    "paymentId": "12841"
+  }
+}
