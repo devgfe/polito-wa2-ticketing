@@ -2,21 +2,27 @@ package it.polito.wa2.inventoryorders.orders.store
 
 import it.polito.wa2.inventoryorders.common.domain.CustomerId
 import it.polito.wa2.inventoryorders.common.domain.SessionRef
+import it.polito.wa2.inventoryorders.observability.CORRELATION_ID_KEY
 import it.polito.wa2.inventoryorders.orders.domain.CancellationReason
+import it.polito.wa2.inventoryorders.orders.domain.FailureReason
 import it.polito.wa2.inventoryorders.orders.domain.IdempotencyKey
 import it.polito.wa2.inventoryorders.orders.domain.Order
 import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
 import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.RequestHash
+import it.polito.wa2.inventoryorders.orders.domain.SagaState
 import it.polito.wa2.inventoryorders.orders.service.KeyedOrder
 import it.polito.wa2.inventoryorders.orders.service.MaxRows
 import it.polito.wa2.inventoryorders.orders.service.OrderCursor
 import it.polito.wa2.inventoryorders.orders.service.OrderRepository
+import it.polito.wa2.inventoryorders.orders.service.SagaOrder
 import jakarta.persistence.EntityManager
+import org.slf4j.MDC
 import org.springframework.data.domain.Limit
 import org.springframework.data.repository.findByIdOrNull
 import org.springframework.stereotype.Repository
 import java.time.Instant
+import java.util.UUID
 
 /** Adapter of OrderRepository on PostgreSQL, with JPA (ADR-0002). The conversions are in OrderEntity.kt. */
 @Repository
@@ -42,16 +48,32 @@ class OrderRepositoryAdapter(
         return order.toOrder(items.findByOrderIds(listOf(id.value)))
     }
 
+    override fun findByIdForUpdate(id: OrderId): SagaOrder? {
+        val order = orders.findByIdForUpdate(id.value) ?: return null
+        val domain = order.toOrder(items.findByOrderIds(listOf(id.value)))
+        return SagaOrder(domain, order.correlationId ?: UUID.randomUUID())
+    }
+
+    override fun claimExpiredSagaOrders(
+        now: Instant,
+        max: Int,
+    ): List<OrderId> = orders.claimExpiredSagaIds(now, max).map(::OrderId)
+
     override fun create(
         draft: OrderDraft,
         key: IdempotencyKey,
         requestHash: RequestHash,
         keyExpiresAt: Instant,
+        sagaDeadline: Instant?,
     ): Order {
         val event =
             em.find(EventEntity::class.java, draft.session.eventId.value)
                 ?: error("event ${draft.session.eventId} not found")
-        val order = draft.toEntity(event.currency)
+        val order =
+            draft.toEntity(event.currency).apply {
+                this.sagaDeadline = sagaDeadline
+                this.correlationId = MDC.get(CORRELATION_ID_KEY)?.let(UUID::fromString) ?: UUID.randomUUID()
+            }
         em.persist(order) // the INSERT runs now and sets the id
         val orderId = order.requireId()
 
@@ -138,4 +160,94 @@ class OrderRepositoryAdapter(
             ).setParameter("now", now)
             .setParameter("max", max)
             .executeUpdate()
+
+    override fun storePaymentLink(
+        id: OrderId,
+        paymentUrl: String,
+    ) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        if (order.sagaState == SagaState.CREATED.name) {
+            order.paymentUrl = paymentUrl
+            order.sagaState = SagaState.PENDING_PAYMENT.name
+        }
+    }
+
+    override fun updateSagaState(
+        id: OrderId,
+        state: SagaState,
+        deadline: Instant?,
+        attempts: Int,
+    ) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        order.sagaState = state.name
+        order.sagaDeadline = deadline
+        order.sagaAttempts = attempts
+    }
+
+    override fun markConfirmed(
+        id: OrderId,
+        deadline: Instant,
+        attempts: Int,
+    ) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        order.sagaState = SagaState.CONFIRMED.name
+        order.sagaDeadline = deadline
+        order.sagaAttempts = attempts
+    }
+
+    override fun markPaid(
+        id: OrderId,
+        paidAt: Instant,
+    ) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        order.status = "PAID"
+        order.paidAt = paidAt
+        order.paymentUrl = null
+        order.sagaState = SagaState.COMPLETED.name
+        order.sagaDeadline = null
+        order.sagaAttempts = 0
+    }
+
+    override fun markCompensating(
+        id: OrderId,
+        failedAt: Instant,
+        reason: FailureReason,
+        deadline: Instant,
+        attempts: Int,
+    ) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        if (order.status != "FAILED") {
+            order.status = "FAILED"
+            order.failedAt = failedAt
+            order.failureReason = reason.name
+            order.paymentUrl = null
+        }
+        order.sagaState = SagaState.COMPENSATING.name
+        order.sagaDeadline = deadline
+        order.sagaAttempts = attempts
+    }
+
+    override fun markFailed(
+        id: OrderId,
+        failedAt: Instant,
+        reason: FailureReason,
+    ) {
+        val order = orders.findByIdOrNull(id.value) ?: error("order $id not found")
+        if (order.status != "FAILED") {
+            order.status = "FAILED"
+            order.failedAt = failedAt
+            order.failureReason = reason.name
+            order.paymentUrl = null
+        }
+        order.sagaState = SagaState.FAILED.name
+        order.sagaDeadline = null
+        order.sagaAttempts = 0
+    }
+
+    override fun countBySagaState(): Map<SagaState, Long> =
+        orders.countGroupedBySagaState().associate { row ->
+            SagaState.valueOf(row[0] as String) to (row[1] as Number).toLong()
+        }
+
+    override fun oldestUnfinishedOrderedAt(): Instant? = orders.oldestUnfinishedOrderedAt()
 }

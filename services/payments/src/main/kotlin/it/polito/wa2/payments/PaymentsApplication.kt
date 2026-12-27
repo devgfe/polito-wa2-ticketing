@@ -1,17 +1,19 @@
 package it.polito.wa2.payments
 
+import it.polito.wa2.payments.config.MessagingProperties
+import it.polito.wa2.payments.paypal.PayPalProperties
 import org.springframework.boot.autoconfigure.SpringBootApplication
+import org.springframework.boot.context.properties.EnableConfigurationProperties
 import org.springframework.boot.runApplication
-import org.springframework.context.annotation.Bean
-import org.springframework.web.client.RestTemplate
+import org.springframework.scheduling.annotation.EnableScheduling
 
 @SpringBootApplication
+@EnableScheduling
+@EnableConfigurationProperties(
+    PayPalProperties::class,
+    MessagingProperties::class,
+)
 class PaymentsApplication
-
-@Bean
-fun restTemplate(): RestTemplate {
-    return RestTemplate()
-}
 
 fun main(args: Array<String>) {
     runApplication<PaymentsApplication>(*args)

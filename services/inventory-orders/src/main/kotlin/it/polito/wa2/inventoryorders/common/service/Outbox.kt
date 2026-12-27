@@ -49,5 +49,8 @@ interface Outbox {
      * (ADR-0008). Returns the number of rows deleted.
      */
     @Transactional
-    fun purge(batchSize: Int, olderThan: Duration): Int
+    fun purge(
+        batchSize: Int,
+        olderThan: Duration,
+    ): Int
 }

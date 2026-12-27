@@ -16,7 +16,9 @@ interface OutboxJpaRepository : JpaRepository<OutboxEntity, UUID> {
         value = "SELECT * FROM outbox WHERE published_at IS NULL ORDER BY id LIMIT :batch FOR UPDATE SKIP LOCKED",
         nativeQuery = true,
     )
-    fun claim(@Param("batch") batch: Int): List<OutboxEntity>
+    fun claim(
+        @Param("batch") batch: Int,
+    ): List<OutboxEntity>
 
     /** The rows the broker confirmed, in one statement. */
     @Modifying

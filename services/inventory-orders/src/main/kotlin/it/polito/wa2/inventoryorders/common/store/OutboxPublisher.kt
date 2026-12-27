@@ -6,8 +6,8 @@ import org.slf4j.LoggerFactory
 import org.springframework.amqp.core.Message
 import org.springframework.amqp.core.MessageDeliveryMode
 import org.springframework.amqp.core.MessageProperties
+import org.springframework.amqp.rabbit.connection.CorrelationData
 import org.springframework.amqp.rabbit.core.RabbitTemplate
-import org.springframework.amqp.support.CorrelationData
 import java.nio.charset.StandardCharsets
 import java.time.Duration
 import java.util.UUID
@@ -38,39 +38,48 @@ class OutboxPublisher(
      * Publishes [rows] and waits for the broker to confirm them.
      * @return the ids of the rows the broker confirmed and that no queue returned.
      */
-    fun publish(rows: List<OutboxEntity>, commandTypes: Set<String>): Set<UUID> {
+    fun publish(
+        rows: List<OutboxEntity>,
+        commandTypes: Set<String>,
+    ): Set<UUID> {
         for (row in rows) {
             registry.start(row.id)
             val isCommand = row.type in commandTypes
             val template = if (isCommand) commands else events
             val exchange = if (isCommand) COMMANDS_EXCHANGE else EVENTS_EXCHANGE
-            val envelope = Envelope(
-                messageId = row.id,
-                type = row.type,
-                version = row.version,
-                occurredAt = row.occurredAt,
-                correlationId = row.correlationId,
-                causationId = row.causationId,
-                key = row.key,
-                payload = codec.payloadOf(row.payload),
-            )
+            val envelope =
+                Envelope(
+                    messageId = row.id,
+                    type = row.type,
+                    version = row.version,
+                    occurredAt = row.occurredAt,
+                    correlationId = row.correlationId,
+                    causationId = row.causationId,
+                    key = row.key,
+                    payload = codec.payloadOf(row.payload),
+                )
             val body = codec.serialize(envelope)
             val bytes = body.toByteArray(StandardCharsets.UTF_8)
-            val properties = MessageProperties().apply {
-                contentType = "application/json"
-                setMessageId(row.id.toString())
-                setType(row.type)
-                setCorrelationId(row.correlationId.toString())
-                deliveryMode = MessageDeliveryMode.PERSISTENT
-            }
+            val properties =
+                MessageProperties().apply {
+                    contentType = "application/json"
+                    setMessageId(row.id.toString())
+                    setType(row.type)
+                    setCorrelationId(row.correlationId.toString())
+                    deliveryMode = MessageDeliveryMode.PERSISTENT
+                }
             template.send(
                 exchange,
                 row.type,
                 Message(bytes, properties),
-                CorrelationData(row.id.toString(), bytes),
+                CorrelationData(row.id.toString()),
             )
         }
-        if (!events.waitForConfirms(confirmTimeout.toMillis())) {
+        val hasEvents = rows.any { it.type !in commandTypes }
+        val hasCommands = rows.any { it.type in commandTypes }
+        val eventsConfirmed = !hasEvents || events.waitForConfirms(confirmTimeout.toMillis())
+        val commandsConfirmed = !hasCommands || commands.waitForConfirms(confirmTimeout.toMillis())
+        if (!eventsConfirmed || !commandsConfirmed) {
             log.warn("the broker did not confirm the batch of the outbox: the rows stay unpublished for the next run")
             return emptySet()
         }
@@ -86,25 +95,3 @@ class OutboxPublisher(
  * The state of the messages in flight on the broker: which ids are being confirmed, and which came
  * back to the publisher (ADR-0008).
  */
-class ConfirmRegistry {
-    private val inFlight = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-    private val returned = java.util.concurrent.ConcurrentHashMap.newKeySet<String>()
-
-    fun start(messageId: UUID) {
-        inFlight.add(messageId.toString())
-        returned.remove(messageId.toString())
-    }
-
-    /** The confirm callback of the templates, when the broker confirmed the message. */
-    fun confirmed(messageId: String) = inFlight.remove(messageId)
-
-    /** The return callback: the command came back, no queue accepts it. */
-    fun back(messageId: String) {
-        inFlight.remove(messageId)
-        returned.add(messageId)
-    }
-
-    fun returned(): Set<String> = returned.toSet()
-
-    fun forget(ids: List<String>) = ids.forEach { inFlight.remove(it) }
-}

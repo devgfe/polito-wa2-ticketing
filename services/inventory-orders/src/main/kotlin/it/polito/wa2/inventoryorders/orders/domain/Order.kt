@@ -110,6 +110,16 @@ sealed interface OrderState {
     ) : OrderState
 }
 
+/** The state of the purchase saga (ADR-0010). */
+enum class SagaState {
+    CREATED,
+    PENDING_PAYMENT,
+    CONFIRMED,
+    COMPENSATING,
+    COMPLETED,
+    FAILED,
+}
+
 /** An order: the seats of one session bought by one customer (ADR-0005). */
 data class Order(
     val id: OrderId,
@@ -120,6 +130,9 @@ data class Order(
     val orderedAt: Instant,
     val items: List<OrderItem>,
     val state: OrderState,
+    val sagaState: SagaState,
+    val sagaDeadline: Instant?,
+    val sagaAttempts: Int,
 ) {
     init {
         requireOrderSeats(items.map { it.seat })

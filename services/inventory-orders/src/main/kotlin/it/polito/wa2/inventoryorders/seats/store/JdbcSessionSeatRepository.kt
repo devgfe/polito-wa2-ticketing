@@ -258,6 +258,38 @@ class JdbcSessionSeatRepository(
             .optional()
             .orElse(null)
 
+    override fun markSold(id: SessionSeatId): Boolean =
+        jdbc
+            .sql(
+                """
+        UPDATE session_seat
+        SET status = 'SOLD'
+        WHERE $SEAT_KEY
+          AND status = 'ORDERED'
+        """,
+            ).param("eventId", id.session.eventId.value)
+            .param("sessionId", id.session.sessionId.value)
+            .param("sectorId", id.seat.sectorId.value)
+            .param("row", id.seat.row.value)
+            .param("number", id.seat.number.value)
+            .update() == 1
+
+    override fun releaseOrdered(id: SessionSeatId): Boolean =
+        jdbc
+            .sql(
+                """
+        UPDATE session_seat
+        SET status = 'FREE'
+        WHERE $SEAT_KEY
+          AND status = 'ORDERED'
+        """,
+            ).param("eventId", id.session.eventId.value)
+            .param("sessionId", id.session.sessionId.value)
+            .param("sectorId", id.seat.sectorId.value)
+            .param("row", id.seat.row.value)
+            .param("number", id.seat.number.value)
+            .update() == 1
+
     override fun releaseSold(id: SessionSeatId): Boolean =
         jdbc
             .sql(

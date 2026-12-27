@@ -81,7 +81,11 @@ inline fun <T> withNewCorrelationId(block: () -> T): T {
  * the correlation id of the action, and the id of the message that caused it. The context is cleared
  * afterwards, so the thread is not left with the identifiers of a finished message.
  */
-inline fun <T> withCorrelation(correlationId: UUID, causationId: UUID, block: () -> T): T {
+inline fun <T> withCorrelation(
+    correlationId: UUID,
+    causationId: UUID,
+    block: () -> T,
+): T {
     MDC.put(CORRELATION_ID_KEY, correlationId.toString())
     MDC.put(CAUSATION_ID_KEY, causationId.toString())
     try {

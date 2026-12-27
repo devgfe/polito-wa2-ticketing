@@ -16,7 +16,6 @@ import java.util.UUID
 class JsonEnvelopeCodec(
     private val mapper: JsonMapper,
 ) : EnvelopeCodec {
-
     override fun parse(raw: String): Envelope {
         val node = mapper.readTree(raw)
         return Envelope(

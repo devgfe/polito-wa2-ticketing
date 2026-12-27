@@ -39,7 +39,7 @@ management:
   endpoints:
     web:
       exposure:
-        include: health,info
+        include: health,info,metrics
   endpoint:
     health:
       probes:
@@ -57,6 +57,7 @@ seats:
 orders:
   idempotency-key-ttl: 24h          # ADR-0005
   refund-window: 48h                # ADR-0005
+  payment-window: 15m               # ADR-0010
 
 messaging:
   command-types:                    # the types of this service that are commands (ADR-0008)

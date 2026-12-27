@@ -19,6 +19,7 @@ import it.polito.wa2.inventoryorders.orders.domain.OrderDraft
 import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.OrderItem
 import it.polito.wa2.inventoryorders.orders.domain.OrderState
+import it.polito.wa2.inventoryorders.orders.domain.SagaState
 import jakarta.persistence.Column
 import jakarta.persistence.Embeddable
 import jakarta.persistence.EmbeddedId
@@ -88,6 +89,14 @@ class OrderEntity(
     var cancelledAt: Instant? = null,
     @Column(name = "cancellation_reason")
     var cancellationReason: String? = null,
+    @Column(name = "saga_state")
+    var sagaState: String = "CREATED",
+    @Column(name = "saga_deadline")
+    var sagaDeadline: Instant? = null,
+    @Column(name = "saga_attempts")
+    var sagaAttempts: Int = 0,
+    @Column(name = "correlation_id")
+    var correlationId: UUID? = null,
 ) {
     // Equal only when both have the same id; the hash cannot use the id, which is null before the INSERT
     override fun equals(other: Any?) = other is OrderEntity && id != null && id == other.id
@@ -167,6 +176,7 @@ internal fun OrderDraft.toEntity(currency: String) =
         currency = currency,
         orderedAt = orderedAt,
         status = "PENDING",
+        sagaState = "CREATED",
     )
 
 /** The venue is not in the domain: it comes from the event. */
@@ -205,6 +215,9 @@ internal fun OrderEntity.toOrder(itemRows: List<OrderItemEntity>) =
         orderedAt = orderedAt,
         items = itemRows.map { it.toOrderItem() }.sortedBy { it.seat },
         state = toOrderState(),
+        sagaState = SagaState.valueOf(sagaState),
+        sagaDeadline = sagaDeadline,
+        sagaAttempts = sagaAttempts,
     )
 
 /** The CHECKs of the table allow only these four statuses, each with its columns. */

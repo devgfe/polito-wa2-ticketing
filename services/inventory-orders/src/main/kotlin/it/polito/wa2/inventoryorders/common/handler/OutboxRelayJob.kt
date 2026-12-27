@@ -1,11 +1,7 @@
 package it.polito.wa2.inventoryorders.common.handler
 
-import it.polito.wa2.inventoryorders.common.service.Envelope
-import it.polito.wa2.inventoryorders.common.service.Inbox
 import it.polito.wa2.inventoryorders.common.service.Outbox
-import it.polito.wa2.inventoryorders.config.MessagingProperties
 import it.polito.wa2.inventoryorders.observability.withNewCorrelationId
-import it.polito.wa2.inventoryorders.saga.PaymentSagaManager
 import org.slf4j.LoggerFactory
 import org.springframework.amqp.AmqpException
 import org.springframework.dao.DataAccessException
@@ -24,13 +20,13 @@ private const val BATCH_SIZE = 100
  * row. If the database or the broker fails, the error is logged and the next run tries again; the
  * rows are never lost, and a duplicate is absorbed by the inbox of the consumers.
  * A run does not act on one purchase, so it has its own correlation id.
+ *
+ * The consumer of the messages is the handler of the feature that reacts to them (ADR-0008),
+ * for example the listener of the payment events, not this relay.
  */
 @Component
 class OutboxRelayJob(
     private val outbox: Outbox,
-    private val inbox: Inbox,
-    private val props: MessagingProperties,
-    private val sagaManager: PaymentSagaManager
 ) {
     private val log = LoggerFactory.getLogger(javaClass)
 
@@ -40,13 +36,6 @@ class OutboxRelayJob(
             try {
                 val published = outbox.relay(BATCH_SIZE)
                 if (published > 0) log.info("published {} message(s) of the outbox", published)
-
-                // Process inbox messages for saga events
-                inbox.process { envelope ->
-                    if (envelope.type in setOf("PaymentAuthorized", "SeatsReserved", "PaymentConfirmed")) {
-                        sagaManager.handlePaymentEvent(envelope)
-                    }
-                }
             } catch (e: DataAccessException) {
                 // The database is busy or unreachable: the rows stay, and the next run tries again
                 log.warn("could not relay the outbox: {}", e.mostSpecificCause.message)

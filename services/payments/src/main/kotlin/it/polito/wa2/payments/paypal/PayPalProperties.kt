@@ -1,13 +1,15 @@
 package it.polito.wa2.payments.paypal
 
 import org.springframework.boot.context.properties.ConfigurationProperties
-import org.springframework.context.annotation.Configuration
+import java.time.Duration
 
-@Configuration
 @ConfigurationProperties(prefix = "paypal")
-class PayPalProperties {
-    lateinit var clientId: String
-    lateinit var clientSecret: String
-    lateinit var sandboxUrl: String
-    lateinit var mode: String
-}
+data class PayPalProperties(
+    val clientId: String = "",
+    val clientSecret: String = "",
+    val baseUrl: String = "https://api-m.sandbox.paypal.com",
+    val webhookId: String = "",
+    val returnUrl: String = "http://localhost:5173/orders",
+    val cancelUrl: String = "http://localhost:5173/orders",
+    val timeout: Duration = Duration.ofSeconds(10),
+)
