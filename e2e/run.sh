@@ -6,7 +6,7 @@ set -euo pipefail
 cd "$(dirname "$0")/.."
 
 # A Compose project of its own: its containers and volumes, so the development data is never touched
-compose="docker compose -p wa2-e2e -f $PWD/docker-compose.yaml"
+compose="docker compose -p wa2-e2e -f $PWD/docker-compose.yaml -f $PWD/e2e/docker-compose.yaml"
 
 finish() {
   status=$?
