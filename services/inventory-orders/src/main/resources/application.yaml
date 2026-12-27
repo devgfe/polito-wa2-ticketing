@@ -24,6 +24,10 @@ spring:
     hibernate:
       ddl-auto: validate                   # Flyway owns the schema: Hibernate only checks it
 
+logging:
+  pattern:
+    correlation: "[%X{correlation_id:-}] "      # the correlation id (X-Request-Id) of the request or job run, in every log record
+
 management:
   endpoints:
     web:

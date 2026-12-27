@@ -9,7 +9,7 @@ The obvious approach, "read the seat; if it is free, mark it as held", is wrong:
 - **Four states.** Inventory & orders keeps one record per seat and session (table `session_seat`), in one of four states:
   - **FREE**: anyone can hold it.
   - **HELD**: a customer holds it until `expires_at`. The record also stores the customer and a token that changes at every new hold (ADR-0006).
-  - **ORDERED**: it is in a PENDING order. It neither expires nor can be released until the payment ends.
+  - **ORDERED**: it is in a PENDING order. It cannot be released, and it goes back to FREE only if the payment fails or the payment window of the order expires (ADR-0010).
   - **SOLD**: it is in a PAID order.
 
   Customer, expiry and token are set only while the seat is HELD, and a CHECK of the table enforces it: the customer of an ORDERED or SOLD seat is the one of its order.
