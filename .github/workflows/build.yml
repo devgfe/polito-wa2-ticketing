@@ -33,7 +33,24 @@ jobs:
       - name: Lint, compile and architecture tests
         run: |
           chmod +x gradlew
-          ./gradlew build --no-daemon
+          for attempt in 1 2 3; do
+            output=$(mktemp)
+            if ./gradlew build --no-daemon >"$output" 2>&1; then
+              cat "$output"
+              rm "$output"
+              exit 0
+            else
+              status=$?
+            fi
+            cat "$output"
+            if grep -Eq 'status code 429|Too Many Requests' "$output" && [ "$attempt" -lt 3 ]; then
+              rm "$output"
+              sleep $((attempt * 15))
+            else
+              rm "$output"
+              exit "$status"
+            fi
+          done
 
   rust-build:
     name: ${{ matrix.service }} - lint and build
