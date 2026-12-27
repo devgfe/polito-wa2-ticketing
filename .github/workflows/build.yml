@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false            # a failing service does not stop the others
+      max-parallel: 1
       matrix:
         service: [gateway, inventory-orders, payments, notifications]
     defaults:
