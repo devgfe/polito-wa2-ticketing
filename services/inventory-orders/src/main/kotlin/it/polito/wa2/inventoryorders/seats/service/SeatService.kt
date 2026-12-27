@@ -58,6 +58,25 @@ class SeatService(
     ): Cents? = seats.markOrdered(id, customer, now)
 
     /**
+     * Marks every seat of a confirmed order as SOLD (ADR-0010).
+     * On false the caller must fail, so that the rollback brings back the seats already changed.
+     */
+    fun markSold(ids: List<SessionSeatId>): Boolean = ids.all { seats.markSold(it) }
+
+    /**
+     * Frees every ORDERED seat of an order that failed or expired before capture (ADR-0010).
+     * Each freed seat gets a new version and an event for the seat stream.
+     */
+    fun releaseOrdered(
+        ids: List<SessionSeatId>,
+        now: Instant,
+    ): Boolean {
+        if (!ids.all { seats.releaseOrdered(it) }) return false
+        ids.forEach { publishChange(it, SeatState.Free, now) }
+        return true
+    }
+
+    /**
      * True if every seat was SOLD and is free now.
      * On false the caller must fail, so that the rollback brings back the seats already freed.
      */

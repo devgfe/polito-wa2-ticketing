@@ -3,6 +3,8 @@ package it.polito.wa2.inventoryorders.orders.service
 import it.polito.wa2.inventoryorders.common.domain.CustomerId
 import it.polito.wa2.inventoryorders.common.domain.SessionSeatId
 import it.polito.wa2.inventoryorders.common.service.CustomerLock
+import it.polito.wa2.inventoryorders.common.service.Outbox
+import it.polito.wa2.inventoryorders.common.service.OutgoingMessage
 import it.polito.wa2.inventoryorders.config.OrdersProperties
 import it.polito.wa2.inventoryorders.errors.IdempotencyKeyReused
 import it.polito.wa2.inventoryorders.errors.NotFound
@@ -17,9 +19,13 @@ import it.polito.wa2.inventoryorders.orders.domain.OrderId
 import it.polito.wa2.inventoryorders.orders.domain.OrderItem
 import it.polito.wa2.inventoryorders.orders.domain.OrderState
 import it.polito.wa2.inventoryorders.orders.domain.RequestHash
+import it.polito.wa2.inventoryorders.orders.domain.SagaState
 import it.polito.wa2.inventoryorders.seats.service.SeatService
+import org.slf4j.LoggerFactory
 import org.springframework.stereotype.Service
 import org.springframework.transaction.annotation.Transactional
+import org.springframework.transaction.support.TransactionTemplate
+import java.net.URI
 import java.security.MessageDigest
 import java.time.Clock
 import java.time.Instant
@@ -77,57 +83,88 @@ class OrderService(
     private val orders: OrderRepository,
     private val seats: SeatService,
     private val customerLock: CustomerLock,
+    private val outbox: Outbox,
+    private val payments: PaymentsGateway,
+    private val tx: TransactionTemplate,
     private val clock: Clock,
     private val props: OrdersProperties,
 ) {
-    /** A new PENDING order with seats held by the customer, or the order already created with this key. */
-    @Transactional
+    private val log = LoggerFactory.getLogger(javaClass)
+
+    /**
+     * A new PENDING order with seats held by the customer, or the order already created with this key.
+     * Split into 3 steps (ADR-0010): tx1 commits CREATED order, sync createPayment runs outside tx,
+     * tx2 stores the payment link and moves to PENDING_PAYMENT if still CREATED.
+     */
     fun createOrder(
         customer: CustomerId,
         key: IdempotencyKey,
         input: NewOrder,
     ): Order {
-        // 1. One request of this customer at a time: a parallel retry with the same key
-        //    waits here, then finds the order saved by the first one (ADR-0005)
-        customerLock.lock(customer)
-
-        // 2. Key already used: same request → the saved order; different request → 422 (ADR-0005)
-        val requestHash = requestHash(input)
-        val saved = orders.findByIdempotencyKey(customer, key)
-        if (saved != null) {
-            if (saved.requestHash != requestHash) throw IdempotencyKeyReused()
-            // TODO(saga): if the order is still PENDING without a payment, call createPayment again (ADR-0004)
-            return saved.order
-        }
-
-        // 3. Every seat goes from HELD to ORDERED, in one UPDATE each (ADR-0003):
-        //    from now on it neither expires nor can be released, until the payment ends.
-        //    A seat not held by the customer (free, expired, taken, ordered or sold) gives 409;
-        //    the rollback brings the seats already changed back to HELD.
         val now = clock.instant()
-        val items =
-            input.items
-                .sortedBy { it.seat } // seats are always locked in the same order
-                .map { item ->
-                    val price =
-                        seats.markOrdered(SessionSeatId(input.session, item.seat), customer, now)
-                            ?: throw SeatNotHeld(item.seat)
-                    OrderItem(item.seat, item.holder, price)
+        val (order, needsPayment) =
+            tx.execute {
+                // 1. One request of this customer at a time: a parallel retry with the same key
+                //    waits here, then finds the order saved by the first one (ADR-0005)
+                customerLock.lock(customer)
+
+                // 2. Key already used: same request → the saved order; different request → 422 (ADR-0005)
+                val requestHash = requestHash(input)
+                val saved = orders.findByIdempotencyKey(customer, key)
+                if (saved != null) {
+                    if (saved.requestHash != requestHash) throw IdempotencyKeyReused()
+                    val windowOpen = saved.order.sagaDeadline?.let { now.isBefore(it) } ?: false
+                    val retryPayment = saved.order.sagaState == SagaState.CREATED && windowOpen
+                    if (retryPayment) {
+                        log.info("retrying createPayment for order {} (order_id={})", saved.order.id, saved.order.id)
+                    }
+                    return@execute saved.order to retryPayment
                 }
 
-        // 4. Save order and key, valid for idempotencyKeyTtl from now
-        val draft =
-            OrderDraft(
-                session = input.session,
-                customer = customer,
-                customerEmail = input.customerEmail,
-                orderedAt = now,
-                items = items,
-            )
-        val order = orders.create(draft, key, requestHash, now.plus(props.idempotencyKeyTtl))
+                // 3. Every seat goes from HELD to ORDERED, in one UPDATE each (ADR-0003)
+                val items =
+                    input.items
+                        .sortedBy { it.seat }
+                        .map { item ->
+                            val price =
+                                seats.markOrdered(SessionSeatId(input.session, item.seat), customer, now)
+                                    ?: throw SeatNotHeld(item.seat)
+                            OrderItem(item.seat, item.holder, price)
+                        }
 
-        // TODO(saga): call createPayment outside this transaction and store the PayPal link (ADR-0004, ADR-0005)
-        return order
+                // 4. Save order (CREATED with sagaDeadline) and idempotency key
+                val draft =
+                    OrderDraft(
+                        session = input.session,
+                        customer = customer,
+                        customerEmail = input.customerEmail,
+                        orderedAt = now,
+                        items = items,
+                    )
+                val created =
+                    orders.create(
+                        draft,
+                        key,
+                        requestHash,
+                        now.plus(props.idempotencyKeyTtl),
+                        sagaDeadline = now.plus(props.paymentWindow),
+                    )
+                created to true
+            } ?: error("createOrder transaction returned null")
+
+        if (!needsPayment) return order
+
+        val expiresAt = order.sagaDeadline ?: order.orderedAt.plus(props.paymentWindow)
+        val createdPayment = payments.createPayment(order, expiresAt)
+
+        return tx.execute {
+            orders.storePaymentLink(order.id, createdPayment.paymentUrl.toString())
+            orders.findById(order.id)
+                ?: order.copy(
+                    state = OrderState.Pending(URI.create(createdPayment.paymentUrl.toString())),
+                    sagaState = SagaState.PENDING_PAYMENT,
+                )
+        } ?: error("storePaymentLink transaction returned null")
     }
 
     /** An order of the customer; 404 also when it belongs to another customer, so that its existence is hidden. */
@@ -180,7 +217,19 @@ class OrderService(
         val seatIds = order.items.map { SessionSeatId(order.session, it.seat) }
         check(seats.releaseSold(seatIds, now)) { "a seat of the paid order $id is not sold" }
 
-        // TODO(saga): publish "order cancelled", so that Payments refunds the payment (ADR-0005)
+        outbox.write(
+            OutgoingMessage(
+                type = "order.cancelled",
+                key = id.toString(),
+                occurredAt = now,
+                payload =
+                    mapOf(
+                        "orderId" to id.toString(),
+                        "cancelledAt" to now.toString(),
+                        "reason" to reason.value,
+                    ),
+            ),
+        )
         return CancelOrderResult.Cancelled(order.copy(state = OrderState.Cancelled(now, reason)))
     }
 

@@ -17,4 +17,6 @@ data class OrdersProperties(
      * With 0, an order can be cancelled until the session starts.
      */
     @field:DurationMin(seconds = 0) val refundWindow: Duration,
+    /** How long a customer has to authorise the payment after orderedAt (ADR-0010). */
+    @field:DurationMin(seconds = 1) val paymentWindow: Duration = Duration.ofMinutes(15),
 )

@@ -1,0 +1,97 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.captured, v1",
+  "description": "Event of the payment saga (ADR-0008, ADR-0010): Payments tells Inventory & orders that the payment of an order is captured. Inventory & orders marks the order PAID, its seats SOLD, and publishes order.paid (ADR-0010).",
+  "type": "object",
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUIDv7, unique id of the message (ADR-0008)."
+    },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the change happened in the producer (ADR-0008)."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The user action the message belongs to (ADR-0009)."
+    },
+    "causationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "What caused this message (ADR-0009)."
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "The id of the order, so the messages of one object stay together (ADR-0008)."
+    },
+    "type": {
+      "const": "payment.captured"
+    },
+    "version": {
+      "const": 1
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "orderId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "paymentId": {
+          "type": "string",
+          "pattern": "^[1-9][0-9]*$"
+        },
+        "amount": {
+          "$ref": "#/$defs/money"
+        },
+        "capturedAt": {
+          "type": "string",
+          "format": "date-time"
+        }
+      },
+      "required": [
+        "orderId",
+        "paymentId",
+        "amount",
+        "capturedAt"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "required": [
+    "messageId",
+    "type",
+    "version",
+    "occurredAt",
+    "correlationId",
+    "causationId",
+    "key",
+    "payload"
+  ],
+  "additionalProperties": false,
+  "$defs": {
+    "money": {
+      "type": "object",
+      "properties": {
+        "amount": {
+          "type": "string",
+          "pattern": "^\\d+\\.\\d{2}$"
+        },
+        "currency": {
+          "type": "string",
+          "pattern": "^[A-Z]{3}$"
+        }
+      },
+      "required": [
+        "amount",
+        "currency"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

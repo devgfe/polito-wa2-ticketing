@@ -1,0 +1,45 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.void, v1",
+  "description": "Command of the payment saga (ADR-0008, ADR-0010): ask Payments to void the payment of an order. Sent by Inventory & orders when the payment window expires (the order moves to COMPENSATING) or when an authorisation meets an order that is already FAILED. Payments answers with payment.voided in every case: an authorisation is voided at PayPal, a payment that was never authorised is only marked VOIDED, and a payment that is already VOIDED or FAILED is left alone (ADR-0010).",
+  "type": "object",
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUIDv7, unique id of the message (ADR-0008)."
+    },
+    "type": { "const": "payment.void" },
+    "version": { "const": 1 },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the change happened in the producer (ADR-0008)."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The user action the message belongs to (ADR-0009)."
+    },
+    "causationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "What caused this message (ADR-0009)."
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "The id of the order, so the messages of one object stay together (ADR-0008)."
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "pattern": "^[1-9][0-9]*$" }
+      },
+      "required": [ "orderId" ],
+      "additionalProperties": false
+    }
+  },
+  "required": [ "messageId", "type", "version", "occurredAt", "correlationId", "causationId", "key", "payload" ],
+  "additionalProperties": false
+}

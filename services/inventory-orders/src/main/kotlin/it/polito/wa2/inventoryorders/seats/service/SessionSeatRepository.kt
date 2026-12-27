@@ -85,6 +85,12 @@ interface SessionSeatRepository {
         now: Instant,
     ): Cents?
 
+    /** Moves an ORDERED seat to SOLD, when the payment is captured (ADR-0010); true if a row changed. */
+    fun markSold(id: SessionSeatId): Boolean
+
+    /** Frees an ORDERED seat, when the payment fails or expires before capture (ADR-0010); true if a row changed. */
+    fun releaseOrdered(id: SessionSeatId): Boolean
+
     /** Frees a SOLD seat, when its order is cancelled (ADR-0005); true if a row changed. */
     fun releaseSold(id: SessionSeatId): Boolean
 

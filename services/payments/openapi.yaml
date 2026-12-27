@@ -1,7 +1,7 @@
 openapi: 3.1.0
 info:
   title: Payments API
-  version: 0.1.0
+  version: 0.2.0
 servers:
   - url: http://payments:8080/api/v1
     description: Internal network, not exposed.
@@ -209,9 +209,9 @@ components:
     Amount: { description: Decimal amount., type: string, pattern: '^\d+\.\d{2}$', examples: ["90.00"] }
     Currency: { description: ISO 4217 code., type: string, pattern: '^[A-Z]{3}$', examples: [EUR] }
     PspOperationKind: { description: Kind of operation., type: string, enum: [PAYMENT, REFUND], examples: [PAYMENT] }
-    PaymentStatus: { description: Payment state., type: string, enum: [INITIATED, CREATED, AUTHORIZED, PROCESSING, CAPTURED, FAILED], examples: [CREATED] }
+    PaymentStatus: { description: Payment state., type: string, enum: [INITIATED, CREATED, AUTHORIZED, PROCESSING, CAPTURED, VOIDED, FAILED], examples: [CREATED] }
     RefundStatus: { description: Refund state., type: string, enum: [INITIATED, PENDING, COMPLETED, FAILED], examples: [COMPLETED] }
-    PspFailureReason: { description: Why the operation failed., type: string, examples: [PAYER_ACTION_EXPIRED] }
+    PspFailureReason: { description: Why the operation failed., type: string, enum: [PAYMENT_DECLINED, PAYMENT_EXPIRED, PAYER_ACTION_EXPIRED], examples: [PAYMENT_DECLINED] }
     PaypalHeader: { description: PayPal header value., type: string, examples: [69cd13f0-d67a-11e5-baa3-778b53f4ae55] }
 
     Money:
@@ -228,10 +228,11 @@ components:
       description: Payment of an order.
       type: object
       additionalProperties: false
-      required: [orderId, amount]
+      required: [orderId, amount, expiresAt]
       properties:
         orderId: { $ref: "#/components/schemas/OrderId" }
         amount: { $ref: "#/components/schemas/Money" }
+        expiresAt: { $ref: "#/components/schemas/Instant" }
     PaypalEvent:
       description: PayPal webhook event; fields used only.
       type: object

@@ -1,0 +1,21 @@
+{
+  "request": {
+    "method": "POST",
+    "urlPath": "/v2/checkout/orders"
+  },
+  "response": {
+    "status": 201,
+    "headers": {
+      "Content-Type": "application/json"
+    },
+    "jsonBody": {
+      "id": "E2E-PAYPAL-ORDER",
+      "links": [
+        {
+          "rel": "approve",
+          "href": "https://www.sandbox.paypal.com/checkoutnow?token=E2E-PAYPAL-ORDER"
+        }
+      ]
+    }
+  }
+}

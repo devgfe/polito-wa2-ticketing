@@ -13,6 +13,7 @@ jobs:
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false            # a failing service does not stop the others
+      max-parallel: 1
       matrix:
         service: [gateway, inventory-orders, payments, notifications]
     defaults:
@@ -33,7 +34,24 @@ jobs:
       - name: Lint, compile and architecture tests
         run: |
           chmod +x gradlew
-          ./gradlew build --no-daemon
+          for attempt in 1 2 3; do
+            output=$(mktemp)
+            if ./gradlew build --no-daemon >"$output" 2>&1; then
+              cat "$output"
+              rm "$output"
+              exit 0
+            else
+              status=$?
+            fi
+            cat "$output"
+            if grep -Eq 'status code 429|Too Many Requests' "$output" && [ "$attempt" -lt 3 ]; then
+              rm "$output"
+              sleep $((attempt * 15))
+            else
+              rm "$output"
+              exit "$status"
+            fi
+          done
 
   rust-build:
     name: ${{ matrix.service }} - lint and build
@@ -166,6 +184,21 @@ jobs:
       - name: Integration tests
         run: cargo integration-test
 
+  message-contracts:
+    name: message contracts
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Validate the examples against their schemas
+        run: |
+          python3 -m pip install jsonschema
+          python3 contracts/validate.py
+
   # ================= Stage 4: end-to-end tests =================
 
   e2e-tests:
@@ -198,7 +231,7 @@ jobs:
   result:
     name: build and tests passed
     if: always()                  # also after a failure, to report it
-    needs: [kotlin-build, rust-build, kotlin-unit-tests, rust-unit-tests, kotlin-integration-tests, rust-integration-tests, e2e-tests]
+    needs: [kotlin-build, rust-build, kotlin-unit-tests, rust-unit-tests, kotlin-integration-tests, rust-integration-tests, message-contracts, e2e-tests]
     runs-on: ubuntu-latest
     steps:
       - name: Fail unless every job succeeded

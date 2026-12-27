@@ -1,0 +1,12 @@
+services:
+  paypal-mock:
+    image: wiremock/wiremock:3.13.1
+    volumes:
+      - ./e2e/paypal-mock:/home/wiremock:ro
+
+  payments:
+    environment:
+      PAYPAL_BASE_URL: http://paypal-mock:8080
+    depends_on:
+      paypal-mock:
+        condition: service_started

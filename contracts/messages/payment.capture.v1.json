@@ -1,0 +1,57 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "payment.capture, v1",
+  "description": "Command of the payment saga (ADR-0008, ADR-0010): ask Payments to capture the authorised payment of an order. Sent by Inventory & orders through the exchange ticketing.commands when the order is CONFIRMED, and again by the deadline job when no answer comes. The idempotent call to PayPal carries PayPal-Request-Id capture-<paymentId> (ADR-0010).",
+  "type": "object",
+  "properties": {
+    "messageId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "UUIDv7, unique id of the message (ADR-0008)."
+    },
+    "type": { "const": "payment.capture" },
+    "version": { "const": 1 },
+    "occurredAt": {
+      "type": "string",
+      "format": "date-time",
+      "description": "When the change happened in the producer (ADR-0008)."
+    },
+    "correlationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "The user action the message belongs to (ADR-0009)."
+    },
+    "causationId": {
+      "type": "string",
+      "format": "uuid",
+      "description": "What caused this message (ADR-0009)."
+    },
+    "key": {
+      "type": "string",
+      "pattern": "^[1-9][0-9]*$",
+      "description": "The id of the order, so the messages of one object stay together (ADR-0008)."
+    },
+    "payload": {
+      "type": "object",
+      "properties": {
+        "orderId": { "type": "string", "pattern": "^[1-9][0-9]*$" },
+        "amount": { "$ref": "#/$defs/money" }
+      },
+      "required": [ "orderId", "amount" ],
+      "additionalProperties": false
+    }
+  },
+  "required": [ "messageId", "type", "version", "occurredAt", "correlationId", "causationId", "key", "payload" ],
+  "additionalProperties": false,
+  "$defs": {
+    "money": {
+      "type": "object",
+      "properties": {
+        "amount": { "type": "string", "pattern": "^\\d+\\.\\d{2}$" },
+        "currency": { "type": "string", "pattern": "^[A-Z]{3}$" }
+      },
+      "required": [ "amount", "currency" ],
+      "additionalProperties": false
+    }
+  }
+}

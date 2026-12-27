@@ -1,13 +1,63 @@
 package it.polito.wa2.inventoryorders.orders.store
 
+import jakarta.persistence.LockModeType
 import org.springframework.data.domain.Limit
 import org.springframework.data.jpa.repository.JpaRepository
+import org.springframework.data.jpa.repository.Lock
 import org.springframework.data.jpa.repository.Query
+import org.springframework.data.repository.query.Param
 import java.time.Instant
 import java.util.UUID
 
 /** The queries on orders, written in JPQL and run by Spring Data. */
 interface OrderJpaRepository : JpaRepository<OrderEntity, Long> {
+    /** Locks the order row for a saga transition (ADR-0010). */
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query(
+        """
+        SELECT o
+        FROM OrderEntity o
+        WHERE o.id = :id
+        """,
+    )
+    fun findByIdForUpdate(
+        @Param("id") id: Long,
+    ): OrderEntity?
+
+    /**
+     * Claims up to [batch] non-final orders whose saga deadline has passed, on orders_saga_deadline_pending
+     * (ADR-0010). Callers re-check the deadline under FOR UPDATE in each per-order transaction.
+     */
+    @Query(
+        value = """
+            SELECT id
+            FROM orders
+            WHERE saga_state NOT IN ('COMPLETED', 'FAILED')
+              AND saga_deadline IS NOT NULL
+              AND saga_deadline <= :now
+            ORDER BY saga_deadline, id
+            LIMIT :batch
+            FOR UPDATE SKIP LOCKED
+        """,
+        nativeQuery = true,
+    )
+    fun claimExpiredSagaIds(
+        @Param("now") now: Instant,
+        @Param("batch") batch: Int,
+    ): List<Long>
+
+    @Query(
+        value = "SELECT saga_state, count(*) FROM orders GROUP BY saga_state",
+        nativeQuery = true,
+    )
+    fun countGroupedBySagaState(): List<Array<Any>>
+
+    @Query(
+        value = "SELECT min(ordered_at) FROM orders WHERE saga_state NOT IN ('COMPLETED', 'FAILED')",
+        nativeQuery = true,
+    )
+    fun oldestUnfinishedOrderedAt(): Instant?
+
     /** The first page of the orders of a customer, newest first. */
     @Query(
         """

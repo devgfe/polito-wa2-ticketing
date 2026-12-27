@@ -179,8 +179,13 @@ private fun RestTestClient.cancelOrder(
 
 /** The order becomes PAID and its seats SOLD, as the payment would do: no endpoint does it yet. */
 fun JdbcClient.markPaid(orderId: Long) {
-    sql("UPDATE orders SET status = 'PAID', paid_at = now() WHERE id = :id")
-        .param("id", orderId)
+    sql(
+        """
+        UPDATE orders
+        SET status = 'PAID', paid_at = now(), payment_url = NULL, saga_state = 'COMPLETED', saga_deadline = NULL
+        WHERE id = :id
+        """,
+    ).param("id", orderId)
         .update()
     sql(
         """
